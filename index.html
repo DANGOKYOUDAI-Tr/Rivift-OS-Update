@@ -5795,6 +5795,7 @@ body.aero-enabled.light-mode #app-window-ai-assistant #ai-win-inner {
 }
 
 :is(#app-window-connect,[id^=app-window-connect-]) .window-content {
+  position: relative;
   background-color: var(--con-bg-base);
   color: var(--con-text);
   padding: 0;
@@ -5804,6 +5805,7 @@ body.aero-enabled.light-mode #app-window-ai-assistant #ai-win-inner {
 }
 
 :is(#app-window-connect,[id^=app-window-connect-]) #app-container {
+  position: relative;
   width: 100%;
   height: 100%;
 }
@@ -7916,10 +7918,7 @@ body.light-mode :is(#app-window-connect,[id^=app-window-connect-]) .connect-text
   flex-direction: column;
   display: none;
   position: absolute;
-  top: 40px; /* タイトルバー(40px)を避けてウィンドウ操作を妨げない */
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   overflow: hidden;
 }
 
@@ -8055,7 +8054,7 @@ body.light-mode :is(#app-window-connect,[id^=app-window-connect-]) .connect-text
   color: #fff;
   pointer-events: none;
   background: linear-gradient(#000000a6 0%, #0000 100%);
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   padding: 16px 20px;
   display: flex;
@@ -8069,49 +8068,11 @@ body.light-mode :is(#app-window-connect,[id^=app-window-connect-]) .connect-text
   pointer-events: auto;
 }
 
-:is(#app-window-connect,[id^=app-window-connect-]) .vc-connection-badge {
-  backdrop-filter: blur(8px);
-  background: #00000080;
-  border-radius: 20px;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  display: flex;
-}
-
-:is(#app-window-connect,[id^=app-window-connect-]) .vc-connection-badge.p2p, :is(#app-window-connect,[id^=app-window-connect-]) .vc-connection-badge.p2p i {
-  color: #30d158;
-}
-
-:is(#app-window-connect,[id^=app-window-connect-]) .vc-connection-badge.relay {
-  color: #ff9f0a;
-}
-
 :is(#app-window-connect,[id^=app-window-connect-]) .vc-timer {
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 4px #000000b3;
   font-size: 14px;
   font-weight: 700;
-}
-
-:is(#app-window-connect,[id^=app-window-connect-]) .vc-e2e-badge {
-  backdrop-filter: blur(8px);
-  color: #ffffffb3;
-  background: #0006;
-  border-radius: 12px;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  font-size: 10px;
-  font-weight: 600;
-  display: flex;
-}
-
-:is(#app-window-connect,[id^=app-window-connect-]) .vc-e2e-badge i {
-  color: #30d158;
-  font-size: 9px;
 }
 
 :is(#app-window-connect,[id^=app-window-connect-]) .vc-controls {
@@ -8585,13 +8546,8 @@ body.light-mode .rivift-ss-toggle-row + .rivift-ss-toggle-row {
 .rivift-ss-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
-}
-.rivift-ss-conn-note {
-  font-size: 11px;
-  opacity: 0.45;
-  white-space: nowrap;
 }
 .rivift-ss-footer-actions {
   display: flex;
@@ -76332,17 +76288,9 @@ body.light-mode #ac-root {
                             <div id="vc-remote-name" class="vc-partner-name">相手</div>
                             <div id="vc-remote-status" style="font-size:14px;opacity:.7;">呼び出し中...</div>
                         </div>
-                        <!-- トップバー（タイマー・品質） -->
+                        <!-- トップバー（タイマー） -->
                         <div class="vc-top-bar">
-                            <div class="vc-connection-badge p2p" id="vc-connection-badge">
-                                <i class="fas fa-lock"></i>
-                                <span>End-to-End 暗号化</span>
-                            </div>
                             <div class="vc-timer" id="vc-timer">00:00</div>
-                            <div class="vc-e2e-badge" id="vc-ice-mode-badge">
-                                <i class="fas fa-shield-halved"></i>
-                                <span id="vc-ice-mode-text">P2P + STUN</span>
-                            </div>
                         </div>
                         <!-- ローカルプレビュー（PiP） -->
                         <div id="local-video-preview">
@@ -93024,6 +92972,18 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                                                         el.style.setProperty(prop, _sanitizeCssColors(v, rootStyle), 'important');
                                                     }
                                                 }
+                                                const hasBlur = (cs.backdropFilter && cs.backdropFilter !== 'none') || (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none');
+                                                if (hasBlur) {
+                                                    const bgCol = el.style.getPropertyValue('background-color') || cs.backgroundColor;
+                                                    const mRgba = bgCol && bgCol.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i);
+                                                    if (mRgba) {
+                                                        const a = parseFloat(mRgba[4]);
+                                                        if (a > 0 && a < 0.85) {
+                                                            const nextA = Math.min(0.92, Math.max(a + 0.35, 0.78)).toFixed(2);
+                                                            el.style.setProperty('background-color', `rgba(${mRgba[1]}, ${mRgba[2]}, ${mRgba[3]}, ${nextA})`, 'important');
+                                                        }
+                                                    }
+                                                }
                                                 if (level >= 1) {
                                                     const bgRepl = replaceRiskUrls(cs.backgroundImage);
                                                     if (bgRepl !== null) el.style.setProperty('background-image', bgRepl, 'important');
@@ -93898,9 +93858,6 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                                     // Footer
                                     const ftr = document.createElement('div');
                                     ftr.className = 'rivift-ss-footer';
-                                    const note = document.createElement('span');
-                                    note.className = 'rivift-ss-conn-note';
-                                    note.textContent = 'P2P + STUN 直接接続';
 
                                     const acts = document.createElement('div');
                                     acts.className = 'rivift-ss-footer-actions';
@@ -93934,7 +93891,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                                     };
 
                                     acts.append(cancelBtn, startBtn);
-                                    ftr.append(note, acts);
+                                    ftr.append(acts);
                                     modal.appendChild(ftr);
                                 }
 
@@ -93973,6 +93930,8 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                 let baseCallType = 'audio';    // 'audio' | 'video' | 'screen'
                 let screenStream = null;
                 let isScreenSharing = false;
+                let isNativeScreenShare = false;
+                let _isAcquiringScreen = false;
                 let isRemoteScreenSharing = false;
                 let isRemoteCameraOff = false;
                 let isMicEnabled = true;
@@ -94284,47 +94243,25 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
 
                 async function checkConnectionType() {
                     if (!peerConnection) return;
-
                     try {
                         const stats = await peerConnection.getStats(null);
                         let activeConnection = null;
-
                         stats.forEach(report => {
                             if (report.type === 'candidate-pair' && report.state === 'succeeded') {
                                 activeConnection = report;
                             }
                         });
-
-                        if (!activeConnection) {
-                            console.log("🤔 アクティブな接続が見つかりませんでした。まだ接続中かもしれません。");
-                            return;
-                        }
-
+                        if (!activeConnection) return;
                         const localCandidate = stats.get(activeConnection.localCandidateId);
                         const remoteCandidate = stats.get(activeConnection.remoteCandidateId);
                         const isTurn = localCandidate?.candidateType === 'relay' || remoteCandidate?.candidateType === 'relay';
-
-                        const iceBadgeText = appWindow?.querySelector('#vc-ice-mode-text');
-                        const connBadge = appWindow?.querySelector('#vc-connection-badge');
-
-                        if (isTurn) {
-                            if (iceBadgeText) iceBadgeText.textContent = 'TURN リレー';
-                            if (connBadge) { connBadge.classList.remove('p2p'); connBadge.classList.add('relay'); }
-                            createNotification('通話中', '中継サーバー経由で通話しています。', 'warning', 6, null, null, 'connect');
-                        } else {
-                            if (iceBadgeText) iceBadgeText.textContent = 'P2P + STUN 直接接続';
-                            if (connBadge) { connBadge.classList.add('p2p'); connBadge.classList.remove('relay'); }
-                            console.log("🚀 P2P + STUN 直接接続を確認しました（サーバー通信料なし・DTLS-SRTP暗号化）。");
-                            createNotification('通話: P2P + STUN 直接接続', 'サーバー通信料ゼロの暗号化P2P直接接続で通話しています。', 'success', 5, null, null, 'connect');
-                        }
+                        console.log(isTurn ? '🔗 通話接続確立 (relay)' : '🔗 通話接続確立 (direct)');
                     } catch (error) {
                         console.error("接続タイプのチェック中にエラーが発生しました:", error);
                     }
                 }
 
-                RiviftConnect._handleTurnConfirmRequest = async function () {
-                    createNotification('接続方式のお知らせ', '現在、P2P + STUN による直接暗号化接続を優先しています。', 'info', 4, null, null, 'connect');
-                };
+                RiviftConnect._handleTurnConfirmRequest = async function () {};
 
                 function _getCameraConstraints(withHd = true) {
                     return withHd
@@ -94360,7 +94297,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                         if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
                             params.encodings = [{}];
                         }
-                        params.encodings[0].maxBitrate = (kind === 'screen') ? 2500000 : 1500000;
+                        params.encodings[0].maxBitrate = (kind === 'screen') ? 3500000 : 1500000;
                         params.encodings[0].scaleResolutionDownBy = 1;
                         params.degradationPreference = (kind === 'screen') ? 'maintain-resolution' : 'balanced';
                         try {
@@ -94408,7 +94345,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                     peerConnection.oniceconnectionstatechange = () => {
                         console.log(`🔗 ICE接続状態が変化: ${peerConnection.iceConnectionState}`);
                         if (peerConnection.iceConnectionState === 'failed') {
-                            if (!_turnAllowedForThisCall()) RiviftConnect.showToast('P2P/STUN直接接続に失敗しました。ネットワーク環境をご確認ください。', 'error');
+                            if (!_turnAllowedForThisCall()) RiviftConnect.showToast('通話の接続に失敗しました。ネットワーク環境をご確認ください。', 'error');
                         }
                     };
 
@@ -94584,22 +94521,22 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                     if (overlay) overlay.classList.toggle('remote-screen', !!isRemoteScreenSharing);
                     if (vcScreenBtn) {
                         vcScreenBtn.classList.toggle('screen-active', !!isScreenSharing);
-                        vcScreenBtn.title = isScreenSharing ? '画面共有を停止' : 'Rivift OS画面共有を開始';
+                        vcScreenBtn.title = isScreenSharing ? '画面共有を停止' : '画面共有を開始';
                     }
                     if (headerScreenBtn) {
                         headerScreenBtn.classList.toggle('bg-blue-600', !!isScreenSharing);
                         headerScreenBtn.classList.toggle('text-white', !!isScreenSharing);
-                        headerScreenBtn.title = isScreenSharing ? '画面共有を停止' : 'Rivift OS画面を共有';
+                        headerScreenBtn.title = isScreenSharing ? '画面共有を停止' : '画面を共有';
                     }
                     if (badge && badgeText) {
                         if (isScreenSharing && isRemoteScreenSharing) {
-                            badgeText.textContent = '双方でRivift OS画面共有中';
+                            badgeText.textContent = '双方で画面共有中';
                             badge.classList.remove('hidden');
                         } else if (isScreenSharing) {
-                            badgeText.textContent = 'Rivift OSの画面を共有中';
+                            badgeText.textContent = '画面共有中';
                             badge.classList.remove('hidden');
                         } else if (isRemoteScreenSharing) {
-                            badgeText.textContent = '相手がRivift OS画面を共有中';
+                            badgeText.textContent = '相手が画面共有中';
                             badge.classList.remove('hidden');
                         } else {
                             badge.classList.add('hidden');
@@ -94945,56 +94882,158 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                     await startScreenShare(newCfg);
                 }
 
+                async function _acquireNativeDisplayMedia() {
+                    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+                        return { supported: false, cancelled: false, stream: null };
+                    }
+                    try {
+                        if (document.featurePolicy && typeof document.featurePolicy.allowsFeature === 'function' && !document.featurePolicy.allowsFeature('display-capture')) {
+                            return { supported: false, cancelled: false, stream: null };
+                        }
+                        if (document.permissionsPolicy && typeof document.permissionsPolicy.allowsFeature === 'function' && !document.permissionsPolicy.allowsFeature('display-capture')) {
+                            return { supported: false, cancelled: false, stream: null };
+                        }
+                    } catch (_) {}
+
+                    const primaryOpts = {
+                        video: {
+                            frameRate: { ideal: 30, max: 60 },
+                            width: { ideal: 1920, max: 1920 },
+                            height: { ideal: 1080, max: 1080 },
+                            cursor: 'always',
+                        },
+                        audio: true,
+                        selfBrowserSurface: 'include',
+                        surfaceSwitching: 'include',
+                        systemAudio: 'include',
+                    };
+                    const t0 = performance.now();
+                    try {
+                        let stream = null;
+                        try {
+                            stream = await navigator.mediaDevices.getDisplayMedia(primaryOpts);
+                        } catch (e1) {
+                            const n1 = e1?.name || '';
+                            if (n1 === 'TypeError' || n1 === 'OverconstrainedError') {
+                                try {
+                                    stream = await navigator.mediaDevices.getDisplayMedia({
+                                        video: { frameRate: { ideal: 30 } },
+                                        audio: true,
+                                    });
+                                } catch (e2) {
+                                    const n2 = e2?.name || '';
+                                    if (n2 === 'TypeError' || n2 === 'OverconstrainedError' || n2 === 'NotFoundError') {
+                                        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+                                    } else {
+                                        throw e2;
+                                    }
+                                }
+                            } else {
+                                throw e1;
+                            }
+                        }
+                        try {
+                            const vt = stream?.getVideoTracks?.()?.[0];
+                            if (vt && 'contentHint' in vt) vt.contentHint = 'detail';
+                        } catch (_) {}
+                        return { supported: true, cancelled: false, stream };
+                    } catch (err) {
+                        const elapsed = performance.now() - t0;
+                        const name = err?.name || '';
+                        const msg = String(err?.message || '').toLowerCase();
+                        const isPolicyBlocked =
+                            name === 'NotSupportedError' ||
+                            name === 'SecurityError' ||
+                            msg.includes('permissions policy') ||
+                            msg.includes('feature policy') ||
+                            msg.includes('disallowed') ||
+                            msg.includes('display-capture') ||
+                            msg.includes('not implemented') ||
+                            msg.includes('not supported');
+                        if ((name === 'NotAllowedError' || name === 'AbortError') && !isPolicyBlocked && elapsed >= 150) {
+                            return { supported: true, cancelled: true, stream: null };
+                        }
+                        console.warn('[VC] ネイティブ画面共有が利用できないためフォールバックします:', err?.name, err?.message);
+                        return { supported: false, cancelled: false, stream: null, error: err };
+                    }
+                }
+
                 async function startScreenShare(presetConfig = null) {
                     if (callState !== 'active' && callState !== 'calling') return;
-                    if (!peerConnection) return;
+                    if (!peerConnection || _isAcquiringScreen) return;
 
+                    _isAcquiringScreen = true;
                     let cfg = presetConfig;
-                    if (!cfg) {
-                        cfg = await window.RiviftOSScreenCapture.openPicker({
-                            defaults: {
-                                sendOsAudio: true,
-                                sendMicAudio: isMicEnabled,
-                                sendCamera: isCameraEnabled,
-                            }
-                        });
-                        if (!cfg) return;
-                    }
-                    if (callState === 'idle' || !peerConnection) return;
-
-                    currentShareConfig = Object.assign({}, cfg);
                     let captured = null;
+                    let usedNative = false;
                     try {
-                        captured = await window.RiviftOSScreenCapture.start(cfg, {
-                            onSourceLost: (msg) => {
-                                if (isScreenSharing) {
-                                    RiviftConnect.showToast(msg || '共有対象が閉じられました', 'info');
-                                    stopScreenShare();
-                                }
-                            },
-                            onToggleOsAudio: (on) => _handleOsAudioToggleLive(on),
-                            onSwitchTarget: () => _switchScreenTarget(),
-                            onRequestStop: () => stopScreenShare(),
-                        });
+                        if (!cfg) {
+                            const nativeRes = await _acquireNativeDisplayMedia();
+                            if (nativeRes.cancelled) return;
+                            if (nativeRes.stream) {
+                                captured = nativeRes.stream;
+                                usedNative = true;
+                                cfg = { mode: 'native', sendOsAudio: captured.getAudioTracks().length > 0 };
+                            } else {
+                                cfg = await window.RiviftOSScreenCapture.openPicker({
+                                    defaults: {
+                                        sendOsAudio: true,
+                                        sendMicAudio: isMicEnabled,
+                                        sendCamera: isCameraEnabled,
+                                    }
+                                });
+                                if (!cfg) return;
+                            }
+                        }
+                        if (callState === 'idle' || !peerConnection) {
+                            if (captured) { try { captured.getTracks().forEach(t => t.stop()); } catch (_) {} }
+                            return;
+                        }
+
+                        if (!usedNative) {
+                            captured = await window.RiviftOSScreenCapture.start(cfg, {
+                                onSourceLost: (msg) => {
+                                    if (isScreenSharing) {
+                                        RiviftConnect.showToast(msg || '共有対象が閉じられました', 'info');
+                                        stopScreenShare();
+                                    }
+                                },
+                                onToggleOsAudio: (on) => _handleOsAudioToggleLive(on),
+                                onSwitchTarget: () => _switchScreenTarget(),
+                                onRequestStop: () => stopScreenShare(),
+                            });
+                        } else {
+                            window.RiviftOSScreenCapture.stop();
+                        }
                     } catch (err) {
-                        console.error('[VC] Rivift OS画面キャプチャ開始失敗:', err);
-                        RiviftConnect.showToast(err?.message || 'Rivift OS画面共有を開始できませんでした', 'error');
+                        console.error('[VC] 画面共有開始失敗:', err);
+                        RiviftConnect.showToast(err?.message || '画面共有を開始できませんでした', 'error');
+                        if (captured) { try { captured.getTracks().forEach(t => t.stop()); } catch (_) {} }
                         return;
+                    } finally {
+                        _isAcquiringScreen = false;
                     }
 
                     if (callState === 'idle' || !peerConnection) {
                         window.RiviftOSScreenCapture.stop();
+                        if (captured) { try { captured.getTracks().forEach(t => t.stop()); } catch (_) {} }
                         return;
                     }
 
                     const screenVideoTrack = captured?.getVideoTracks()?.[0];
                     if (!screenVideoTrack) {
                         window.RiviftOSScreenCapture.stop();
+                        if (captured) { try { captured.getTracks().forEach(t => t.stop()); } catch (_) {} }
                         return;
                     }
 
+                    if (screenStream && screenStream !== captured) {
+                        try { screenStream.getTracks().forEach(t => { t.onended = null; t.stop(); }); } catch (_) {}
+                    }
+                    currentShareConfig = Object.assign({}, cfg);
                     screenStream = captured;
                     isScreenSharing = true;
+                    isNativeScreenShare = usedNative;
                     screenVideoTrack.onended = () => {
                         if (isScreenSharing) stopScreenShare();
                     };
@@ -95045,6 +95084,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                 async function stopScreenShare() {
                     const wasSharing = isScreenSharing;
                     isScreenSharing = false;
+                    isNativeScreenShare = false;
                     window.RiviftOSScreenCapture.stop();
 
                     if (screenStream) {
@@ -95312,11 +95352,36 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                     }
 
                     let shareCfg = presetShareConfig;
+                    let preAcquiredScreenStream = null;
+                    let usedNativeScreen = false;
                     if (callType === 'screen' && !shareCfg) {
-                        shareCfg = await window.RiviftOSScreenCapture.openPicker({
-                            defaults: { mode: 'desktop', sendOsAudio: true, sendMicAudio: true, sendCamera: false }
-                        });
-                        if (!shareCfg) return;
+                        if (_isAcquiringScreen) return;
+                        _isAcquiringScreen = true;
+                        try {
+                            const nativeRes = await _acquireNativeDisplayMedia();
+                            if (nativeRes.cancelled) return;
+                            if (nativeRes.stream) {
+                                preAcquiredScreenStream = nativeRes.stream;
+                                usedNativeScreen = true;
+                                shareCfg = {
+                                    mode: 'native',
+                                    sendOsAudio: preAcquiredScreenStream.getAudioTracks().length > 0,
+                                    sendMicAudio: true,
+                                    sendCamera: false,
+                                };
+                            } else {
+                                shareCfg = await window.RiviftOSScreenCapture.openPicker({
+                                    defaults: { mode: 'desktop', sendOsAudio: true, sendMicAudio: true, sendCamera: false }
+                                });
+                                if (!shareCfg) return;
+                            }
+                        } finally {
+                            _isAcquiringScreen = false;
+                        }
+                    }
+                    if (callState !== 'idle') {
+                        if (preAcquiredScreenStream) { try { preAcquiredScreenStream.getTracks().forEach(t => t.stop()); } catch (_) {} }
+                        return;
                     }
 
                     callState = 'calling';
@@ -95338,7 +95403,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                     try {
                         if (callType === 'screen') {
                             currentShareConfig = Object.assign({}, shareCfg);
-                            const dispStream = await window.RiviftOSScreenCapture.start(shareCfg, {
+                            const dispStream = preAcquiredScreenStream || await window.RiviftOSScreenCapture.start(shareCfg, {
                                 onSourceLost: (msg) => {
                                     if (isScreenSharing) {
                                         RiviftConnect.showToast(msg || '共有対象が閉じられました', 'info');
@@ -95349,12 +95414,19 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                                 onSwitchTarget: () => _switchScreenTarget(),
                                 onRequestStop: () => stopScreenShare(),
                             });
+                            if (!usedNativeScreen) {
+                                // fallback DOM capture active
+                            } else {
+                                window.RiviftOSScreenCapture.stop();
+                            }
                             screenStream = dispStream;
                             isScreenSharing = true;
+                            isNativeScreenShare = usedNativeScreen;
                             const svt = screenStream?.getVideoTracks()?.[0];
                             if (!svt) {
                                 window.RiviftOSScreenCapture.stop();
-                                endCall(false, 'Rivift OS画面共有を開始できませんでした');
+                                isNativeScreenShare = false;
+                                endCall(false, '画面共有を開始できませんでした');
                                 return;
                             }
                             svt.onended = () => { if (isScreenSharing) stopScreenShare(); };
@@ -95380,6 +95452,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                             isCameraEnabled = !!(wantCam && localStream.getVideoTracks().length > 0);
                         } else {
                             isScreenSharing = false;
+                            isNativeScreenShare = false;
                             isCameraEnabled = (callType === 'video');
                             isMicEnabled = true;
                             localStream = await _acquireUserMedia(true, callType === 'video');
@@ -95597,7 +95670,7 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                         };
                         peerConnection.oniceconnectionstatechange = () => {
                             if (peerConnection.iceConnectionState === 'failed') {
-                                if (!_turnAllowedForThisCall()) RiviftConnect.showToast('P2P/STUN直接接続に失敗しました。ネットワーク環境をご確認ください。', 'error');
+                                if (!_turnAllowedForThisCall()) RiviftConnect.showToast('通話の接続に失敗しました。ネットワーク環境をご確認ください。', 'error');
                             }
                         };
                         peerConnection.onconnectionstatechange = () => {
