@@ -82,7 +82,7 @@
         if (window.__RIVIFT_BOOTED_FROM_STORAGE__) return;
 
         // ※ 必ず RIVIFT_OS_VERSION と同じ値にすること(これが大きいと、アップデート版が「古い」と判定されて破棄される)
-        var CURRENT_FILE_VERSION = "5.4.6";
+        var CURRENT_FILE_VERSION = "5.4.5";
         // ※ RiviftLogger は本体スクリプトで後から定義されるため、ブートローダー内では直接呼ばない
         //   (呼ぶと ReferenceError でクリーンブートが中断され、アップデートが反映されなくなる)
         function __riviftBootLog(msg) {
@@ -18907,13 +18907,16 @@ body.light-mode #ai-selection-panel {
                         updateTaskbarAppStatus();
                     }
                     ProcessManager.focus(currentAppId);
+                    if (currentAppId === 'connect' || String(currentAppId).startsWith('app-window-connect')) {
+                        try { window.RiviftConnect?._flushReadReceiptIfVisible?.(); } catch (_) {}
+                    }
                 }
             }
         };
 
             var systemLanguage = localStorage.getItem('riviftSystemLanguage') || 'ja-JP';
 
-            var RIVIFT_OS_VERSION = '5.4.6';
+            var RIVIFT_OS_VERSION = '5.4.5';
 
             var RIVIFT_UPDATE_CONFIG = {
                 owner: 'DANGOKYOUDAI-Tr',      // GitHubユーザー名（確定）
@@ -95895,6 +95898,84 @@ body:not(.light-mode) .sys-graph { background:rgba(255,255,255,.05); }
                     if (win && win.classList) {
                         win.classList.toggle('mc-conv-active', viewId === 'conversation-view');
                     }
+                    if (viewId === 'conversation-view') {
+                        RiviftConnect._flushReadReceiptIfVisible?.();
+                    }
+                };
+
+                RiviftConnect._unreadFromPartners = RiviftConnect._unreadFromPartners || new Set();
+                RiviftConnect._isConversationVisible = function (partnerEmail) {
+                    const win = RiviftConnect.appWindow;
+                    if (!RiviftConnect.isWindowOpen || !win || !document.body.contains(win) || document.hidden) return false;
+                    if (win.closest('#mobile-app-bg-buffer')) return false;
+                    if (document.body.classList.contains('mobile-mode')) {
+                        const mc = document.getElementById('mobile-app-container');
+                        if (!mc || !mc.classList.contains('active') || mc.dataset.appId !== 'connect') return false;
+                    } else {
+                        if (typeof openApps !== 'undefined' && openApps.get(win.id)?.state === 'minimized') return false;
+                        if (win.classList.contains('minimized')) return false;
+                        try {
+                            const cs = getComputedStyle(win);
+                            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+                            const r = win.getBoundingClientRect();
+                            if (r.width < 10 || r.height < 10) return false;
+                        } catch (_) {}
+                        if (typeof RiviftOS !== 'undefined' && RiviftOS?.windowManager && RiviftOS.windowManager.activeWindow !== win) {
+                            return false;
+                        }
+                    }
+                    const convView = win.querySelector('#conversation-view');
+                    if (!convView || !convView.classList.contains('active')) return false;
+                    if (partnerEmail !== undefined && partnerEmail !== null) {
+                        const norm = (e) => String(e || '').trim().toLowerCase();
+                        if (norm(RiviftConnect.activeConversation?.partnerEmail) !== norm(partnerEmail)) return false;
+                    }
+                    return true;
+                };
+
+                RiviftConnect._flushReadReceiptIfVisible = function () {
+                    const partner = RiviftConnect.activeConversation?.partnerEmail;
+                    if (!partner || !RiviftConnect._isConversationVisible(partner)) return;
+                    const normPartner = String(partner).trim().toLowerCase();
+                    const hasUnreadFlag = RiviftConnect._unreadFromPartners?.has(normPartner);
+                    let hasUnreadBadge = false;
+                    try {
+                        const li = RiviftConnect.DOM?.contactList?.querySelector(`li[data-email="${CSS.escape(partner)}"]`);
+                        const badge = li?.querySelector('.unread-badge');
+                        if (badge && !badge.classList.contains('hidden') && Number(badge.textContent || '0') > 0) {
+                            hasUnreadBadge = true;
+                        }
+                    } catch (_) {}
+                    if (hasUnreadFlag || hasUnreadBadge) {
+                        RiviftConnect._unreadFromPartners?.delete(normPartner);
+                        RiviftConnect.updateUnreadBadgeOnly(partner, 0);
+                        RiviftConnect.socket?.emit('read_receipt', { from: RiviftConnect.currentUser?.email, to: partner });
+                    }
+                };
+
+                if (!window.__connectReadVisibilityBound) {
+                    window.__connectReadVisibilityBound = true;
+                    const _onVisOrFocus = () => {
+                        if (!document.hidden) {
+                            setTimeout(() => window.RiviftConnect?._flushReadReceiptIfVisible?.(), 0);
+                        }
+                    };
+                    document.addEventListener('visibilitychange', _onVisOrFocus);
+                    window.addEventListener('focus', _onVisOrFocus);
+                    const mc = document.getElementById('mobile-app-container');
+                    if (mc && typeof MutationObserver === 'function') {
+                        new MutationObserver(() => {
+                            if (mc.classList.contains('active') && mc.dataset.appId === 'connect') {
+                                setTimeout(() => window.RiviftConnect?._flushReadReceiptIfVisible?.(), 0);
+                            }
+                        }).observe(mc, { attributes: true, attributeFilter: ['class', 'data-app-id'] });
+                    }
+                }
+                if (appWindow && !appWindow.dataset.connectReadFocusBound) {
+                    appWindow.dataset.connectReadFocusBound = '1';
+                    appWindow.addEventListener('pointerdown', () => {
+                        setTimeout(() => RiviftConnect._flushReadReceiptIfVisible?.(), 0);
+                    });
                 }
 
                 if (appWindow) {
@@ -96414,10 +96495,29 @@ RiviftConnect.connectToServer = async function () {
                     });
 
                     RiviftConnect.socket.on('messages_marked_as_read', (payload) => {
-                        if (RiviftConnect.activeConversation?.partnerEmail === payload.chatPartner) {
-                            RiviftConnect.DOM.messages.querySelectorAll('.message.sent .read-status').forEach(el => {
+                        if (!payload || !RiviftConnect.currentUser) return;
+                        const norm = (e) => String(e || '').trim().toLowerCase();
+                        const myNorm = norm(RiviftConnect.currentUser.email);
+                        if (payload.writer && norm(payload.writer) !== myNorm) return;
+                        if (payload.reader && norm(payload.reader) === myNorm) return;
+                        const partnerNorm = norm(payload.chatPartner);
+                        if (!partnerNorm) return;
+                        if (norm(RiviftConnect.activeConversation?.partnerEmail) === partnerNorm) {
+                            RiviftConnect.DOM.messages?.querySelectorAll('.message.sent .read-status').forEach(el => {
                                 el.textContent = '既読';
                             });
+                        }
+                        if (RiviftConnect._messagesCache) {
+                            for (const key of Object.keys(RiviftConnect._messagesCache)) {
+                                if (norm(key) === partnerNorm) {
+                                    RiviftConnect._messagesCache[key].forEach(el => {
+                                        if (el.classList?.contains('sent')) {
+                                            const rs = el.querySelector('.read-status');
+                                            if (rs) rs.textContent = '既読';
+                                        }
+                                    });
+                                }
+                            }
                         }
                     });
 
@@ -96910,9 +97010,10 @@ RiviftConnect.connectToServer = async function () {
                         });
                     }
 
-                    // 2. 未読バッジの即時クリア & 既読通知 (0ms)
-                    RiviftConnect.updateUnreadBadgeOnly(partnerEmail, 0);
-                    RiviftConnect.socket?.emit('read_receipt', { from: RiviftConnect.currentUser.email, to: partnerEmail });
+                    // 2. 画面が見えている時だけ未読バッジをクリア（既読通知は履歴読込後に表示確認して送信）
+                    if (!isRefresh && RiviftConnect._isConversationVisible(partnerEmail)) {
+                        RiviftConnect.updateUnreadBadgeOnly(partnerEmail, 0);
+                    }
 
                     // 3. 相手プロフィールの即時反映（キャッシュ優先）
                     let partnerData = RiviftConnect._usersCache ? RiviftConnect._usersCache[partnerEmail] : null;
@@ -97085,7 +97186,11 @@ RiviftConnect.connectToServer = async function () {
 
                     await loadMoreHistory(true);
 
-                    RiviftConnect.socket?.emit('read_receipt', { from: RiviftConnect.currentUser.email, to: partnerEmail });
+                    if (RiviftConnect._isConversationVisible(partnerEmail)) {
+                        RiviftConnect._unreadFromPartners?.delete(String(partnerEmail).trim().toLowerCase());
+                        RiviftConnect.updateUnreadBadgeOnly(partnerEmail, 0);
+                        RiviftConnect.socket?.emit('read_receipt', { from: RiviftConnect.currentUser.email, to: partnerEmail });
+                    }
                 };
 
                 RiviftConnect.createMessageElement = async function (from, body, senderIcon, type, read = false, timestamp, id = null) {
@@ -97912,8 +98017,9 @@ RiviftConnect.connectToServer = async function () {
 
                     if (!decryptedPayload) return;
 
-                    const isWindowForeground = RiviftConnect.isWindowOpen && RiviftConnect.appWindow && document.body.contains(RiviftConnect.appWindow) && !document.hidden;
-                    const isChatOpen = isWindowForeground && (fromEmail === RiviftConnect.activeConversation?.partnerEmail);
+                    const normAddr = (e) => String(e || '').trim().toLowerCase();
+                    const isActiveConv = normAddr(fromEmail) === normAddr(RiviftConnect.activeConversation?.partnerEmail);
+                    const isChatOpen = RiviftConnect._isConversationVisible(fromEmail);
 
                     let sidebarPreviewText = RiviftConnect._extractPreviewFromDecrypted(decryptedPayload);
                     if (decryptedPayload.type === 'file' && decryptedPayload.encryptedMeta && decryptedPayload.encryptedKeyForReceiver && RiviftConnect.currentUser?.keys?.privateKey) {
@@ -97933,7 +98039,7 @@ RiviftConnect.connectToServer = async function () {
                     }
                     RiviftConnect._updateContactPreview(fromEmail, sidebarPreviewText, payload.timestamp || Date.now(), false, payload.id || String(payload.timestamp || Date.now()));
 
-                    if (isChatOpen && RiviftConnect.DOM?.messages) {
+                    if (isActiveConv && RiviftConnect.DOM?.messages) {
                         let partnerData = RiviftConnect._usersCache ? RiviftConnect._usersCache[fromEmail] : null;
                         if (!partnerData) {
                             const res = await RiviftConnect.api('getUserData', { email: fromEmail });
@@ -97951,7 +98057,7 @@ RiviftConnect.connectToServer = async function () {
                         if (!RiviftConnect._isMessageInDom(payload.id || payload.timestamp)) {
                             RiviftConnect.DOM.messages.appendChild(msgDiv);
                             RiviftConnect._syncTimelineDividers(RiviftConnect.DOM.messages);
-                            if (wasNearBottom) {
+                            if (wasNearBottom && isChatOpen) {
                                 RiviftConnect.DOM.messages.scrollTop = RiviftConnect.DOM.messages.scrollHeight;
                                 RiviftConnect._scrollNewCount = 0;
                             } else {
@@ -97965,8 +98071,15 @@ RiviftConnect.connectToServer = async function () {
                             RiviftConnect._messagesCache[fromEmail].push(msgDiv);
                         }
 
-                        RiviftConnect.socket?.emit('read_receipt', { from: RiviftConnect.currentUser.email, to: fromEmail });
-                    } else {
+                        if (RiviftConnect._isConversationVisible(fromEmail)) {
+                            RiviftConnect._unreadFromPartners?.delete(normAddr(fromEmail));
+                            RiviftConnect.socket?.emit('read_receipt', { from: RiviftConnect.currentUser.email, to: fromEmail });
+                        } else {
+                            RiviftConnect._unreadFromPartners?.add(normAddr(fromEmail));
+                        }
+                    }
+                    if (!RiviftConnect._isConversationVisible(fromEmail)) {
+                        RiviftConnect._unreadFromPartners?.add(normAddr(fromEmail));
                         let partnerData = RiviftConnect._usersCache ? RiviftConnect._usersCache[fromEmail] : null;
                         if (!partnerData) {
                             const res = await RiviftConnect.api('getUsersData', { emails: [fromEmail] });
@@ -98443,25 +98556,29 @@ RiviftConnect.connectToServer = async function () {
                     }
 
                     const sendBtn = RiviftConnect.DOM?.sendMessageBtn;
-                    if (!sendBtn || sendBtn.disabled || RiviftConnect._activeSend) return false;
-                    const originalIcon = sendBtn.innerHTML;
+                    const isHeavyAttachment = type === 'file' || (type === 'image' && content?.dataUrl && Math.ceil(content.dataUrl.length * 0.75) > 300 * 1024);
+                    if (!sendBtn || sendBtn.disabled || sendBtn.classList.contains('is-sending-cancel') || (isHeavyAttachment && RiviftConnect._activeSend)) return false;
+                    const originalIcon = RiviftConnect._activeSend?.originalIcon || sendBtn.innerHTML;
 
                     const partnerEmail = RiviftConnect.activeConversation.partnerEmail;
                     const sendTs = Date.now();
                     const ac = new AbortController();
                     const sendId = `${sendTs}_${Math.random().toString(36).slice(2, 8)}`;
-                    const isHeavyAttachment = type === 'file' || (type === 'image' && content?.dataUrl && Math.ceil(content.dataUrl.length * 0.75) > 300 * 1024);
+                    const pendingReplySnapshot = RiviftConnect._pendingReply ? { ...RiviftConnect._pendingReply } : null;
                     const pendingEl = RiviftConnect._createPendingMessageElement(type, content, sendTs, sendId, isHeavyAttachment);
 
                     const sendState = {
                         id: sendId,
                         type,
+                        isHeavy: isHeavyAttachment,
                         cancelled: false,
                         ac,
                         pendingEl,
                         textBackup: (type === 'text') ? content : null,
+                        replyBackup: pendingReplySnapshot,
                         cancelToastShown: false,
                         pendingIndicatorTimer: null,
+                        originalIcon,
                     };
                     RiviftConnect._activeSend = sendState;
 
@@ -98476,6 +98593,11 @@ RiviftConnect.connectToServer = async function () {
                             RiviftConnect.DOM.messageInput.value = sendState.textBackup;
                             RiviftConnect.updateTextLimitUI(false);
                         }
+                        if (sendState.replyBackup && !RiviftConnect._pendingReply) {
+                            RiviftConnect._pendingReply = sendState.replyBackup;
+                            const rp = document.getElementById('connect-reply-preview');
+                            if (rp) rp.style.display = 'flex';
+                        }
                     };
                     const ensureNotCancelled = () => {
                         if (sendState.cancelled || ac.signal.aborted) {
@@ -98486,8 +98608,23 @@ RiviftConnect.connectToServer = async function () {
                     };
 
                     let sendingIndicatorShown = false;
+                    const resetSendButton = () => {
+                        if (sendState.pendingIndicatorTimer) {
+                            clearTimeout(sendState.pendingIndicatorTimer);
+                            sendState.pendingIndicatorTimer = null;
+                        }
+                        if (sendingIndicatorShown && RiviftConnect._activeSend === sendState) {
+                            sendBtn.classList.remove('is-sending-cancel');
+                            sendBtn.type = 'submit';
+                            sendBtn.disabled = false;
+                            sendBtn.innerHTML = originalIcon;
+                            sendBtn.title = '送信';
+                            sendBtn.setAttribute('aria-label', '送信');
+                            sendBtn.onclick = null;
+                        }
+                    };
                     const showSendingIndicator = () => {
-                        if (sendingIndicatorShown || sendState.cancelled) return;
+                        if (sendingIndicatorShown || sendState.cancelled || RiviftConnect._activeSend !== sendState) return;
                         sendingIndicatorShown = true;
                         sendBtn.disabled = false;
                         sendBtn.type = 'button';
@@ -98512,23 +98649,30 @@ RiviftConnect.connectToServer = async function () {
                     if (isHeavyAttachment) {
                         showSendingIndicator();
                     } else {
-                        // 短いメッセージ等ですぐに送信完了する場合は「送信中...」マークを出さない
-                        sendState.pendingIndicatorTimer = setTimeout(showSendingIndicator, 500);
+                        // 通常の短時間送信では送信中アニメーションを出さない（遅延時のみ表示）
+                        sendState.pendingIndicatorTimer = setTimeout(showSendingIndicator, 1200);
                     }
 
-                    // 楽観的UI更新：仮バブルを即時表示
+                    // 楽観的UI更新：仮バブルを1回だけアニメーション付きで即時表示
                     if (RiviftConnect.DOM?.messages && RiviftConnect.activeConversation?.partnerEmail === partnerEmail) {
                         const loadingEl = RiviftConnect.DOM.messages.querySelector('.connect-loading');
                         if (loadingEl) loadingEl.remove();
+                        pendingEl.classList.add('connect-msg-new');
+                        pendingEl.addEventListener('animationend', () => pendingEl.classList.remove('connect-msg-new'), { once: true });
                         RiviftConnect.DOM.messages.appendChild(pendingEl);
                         RiviftConnect._syncTimelineDividers(RiviftConnect.DOM.messages);
                         RiviftConnect._scrollToBottom(false);
                     }
 
-                    // 送信と同時に入力欄を即時クリア（キャンセル・失敗時は復元する）
+                    // 送信と同時に入力欄・返信プレビューを即時クリア（キャンセル・失敗時は復元する）
                     if (type === 'text' && RiviftConnect.DOM.messageInput) {
                         RiviftConnect.DOM.messageInput.value = '';
                         RiviftConnect.updateTextLimitUI(false);
+                    }
+                    if (pendingReplySnapshot) {
+                        RiviftConnect._pendingReply = null;
+                        const replyPreview = document.getElementById('connect-reply-preview');
+                        if (replyPreview) replyPreview.style.display = 'none';
                     }
 
                     RiviftConnect._stopTyping();
@@ -98582,7 +98726,6 @@ RiviftConnect.connectToServer = async function () {
 
                         let payloadForDisplay;
                         let messagePayload;
-                        const pendingReplySnapshot = RiviftConnect._pendingReply ? { ...RiviftConnect._pendingReply } : null;
 
                         if (effectiveType === 'file') {
                             let bytes = RiviftConnect._dataUrlToBytes(content.dataUrl || '');
@@ -98758,17 +98901,18 @@ RiviftConnect.connectToServer = async function () {
                         }
 
                         uploadedBlobId = null;
-                        RiviftConnect._pendingReply = null;
-                        const replyPreview = document.getElementById('connect-reply-preview');
-                        if (replyPreview) replyPreview.style.display = 'none';
+                        resetSendButton();
 
                         if (effectiveType === 'file' || effectiveType === 'image') {
                             RiviftConnect.showToast(`「${content.name}」を送信しました`, 'success');
                         }
 
+                        const wasOptimisticShown = !!(RiviftConnect.activeConversation?.partnerEmail === partnerEmail && pendingEl.isConnected);
                         const msgDiv = await RiviftConnect.createMessageElement(RiviftConnect.currentUser.email, payloadForDisplay, RiviftConnect.currentUser.icon, 'sent', false, msg.timestamp, msg.id);
-                        msgDiv.classList.add('connect-msg-new');
-                        msgDiv.addEventListener('animationend', () => msgDiv.classList.remove('connect-msg-new'), { once: true });
+                        if (!wasOptimisticShown) {
+                            msgDiv.classList.add('connect-msg-new');
+                            msgDiv.addEventListener('animationend', () => msgDiv.classList.remove('connect-msg-new'), { once: true });
+                        }
 
                         if (RiviftConnect.activeConversation?.partnerEmail === partnerEmail) {
                             if (pendingEl.isConnected) {
@@ -98808,21 +98952,9 @@ RiviftConnect.connectToServer = async function () {
                         RiviftConnect.showToast('送信中にエラーが発生しました。もう一度お試しください', 'error');
                         return false;
                     } finally {
-                        if (sendState.pendingIndicatorTimer) {
-                            clearTimeout(sendState.pendingIndicatorTimer);
-                            sendState.pendingIndicatorTimer = null;
-                        }
+                        resetSendButton();
                         if (RiviftConnect._activeSend === sendState) {
                             RiviftConnect._activeSend = null;
-                        }
-                        if (sendingIndicatorShown) {
-                            sendBtn.classList.remove('is-sending-cancel');
-                            sendBtn.type = 'submit';
-                            sendBtn.disabled = false;
-                            sendBtn.innerHTML = originalIcon;
-                            sendBtn.title = '送信';
-                            sendBtn.setAttribute('aria-label', '送信');
-                            sendBtn.onclick = null;
                         }
                     }
                 };
