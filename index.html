@@ -39532,7 +39532,8 @@ ${assistantAnswer.slice(0, 1000)}
                 apps.push({
                     id: meta.id,
                     name: meta.name,
-                    icon: meta.icon || 'fas fa-cube',
+                    icon: meta.iconImage || meta.icon || 'fas fa-cube',
+                    iconImage: meta.iconImage || null,
                     installed: true,
                     allowMultiple: Boolean(meta.allowMultiple),
                     _customApp: true,
@@ -40029,7 +40030,8 @@ ${assistantAnswer.slice(0, 1000)}
                 let _lastHeaderTapTs = 0;
                 let _lastHeaderTapX = 0;
                 let _lastHeaderTapY = 0;
-                const DRAG_THRESHOLD_PX = 5;
+                const DRAG_ANIM_THRESHOLD_PX = 5;
+                const UNSNAP_DRAG_THRESHOLD_PX = 3;
 
                 const toggleHeaderMaximize = () => {
                     if (!isResizable || options.hideMaximize || windowElement.classList.contains('mobile-app-window')) return;
@@ -40046,7 +40048,7 @@ ${assistantAnswer.slice(0, 1000)}
                     }
                 };
 
-                const beginWindowDrag = (startClientX, startClientY, curClientX, curClientY) => {
+                const startDragMovement = (startClientX, startClientY, curClientX, curClientY) => {
                     if (windowElement._dragEndResetTimer) {
                         clearTimeout(windowElement._dragEndResetTimer);
                         windowElement._dragEndResetTimer = null;
@@ -40060,10 +40062,6 @@ ${assistantAnswer.slice(0, 1000)}
                     header.style.cursor = 'grabbing';
 
                     const appData = openApps.get(id);
-                    const currentScale = windowDragAnimEnabled
-                        ? (windowDragStyle === 'sink' ? 0.96 : 1.03)
-                        : 1;
-
                     let shrinkAnim = null;
 
                     if (appData && (appData.isMaximized || appData.isSnapped)) {
@@ -40093,8 +40091,8 @@ ${assistantAnswer.slice(0, 1000)}
                         windowElement.style.left = `${oldLeft}px`;
                         windowElement.style.top = `${oldTop}px`;
 
-                        offsetX = oldW * (1 - currentScale) / 2 + (oldW * ratioX) * currentScale;
-                        offsetY = oldH * (1 - currentScale) / 2 + grabY * currentScale;
+                        offsetX = oldW * ratioX;
+                        offsetY = grabY;
 
                         shrinkAnim = {
                             startTime: performance.now(),
@@ -40108,47 +40106,20 @@ ${assistantAnswer.slice(0, 1000)}
                         const winRect = windowElement.getBoundingClientRect();
                         offsetX = startClientX - winRect.left;
                         offsetY = startClientY - winRect.top;
-
-                        if (windowDragAnimEnabled) {
-                            const w = windowElement.offsetWidth;
-                            const h = windowElement.offsetHeight;
-                            offsetX = w * (1 - currentScale) / 2 + offsetX * currentScale;
-                            offsetY = h * (1 - currentScale) / 2 + offsetY * currentScale;
-                        }
-                    }
-
-                    if (windowDragAnimEnabled) {
-                        windowElement.style.transformOrigin = 'center center';
-                        if (windowDragStyle === 'sink') {
-                            windowElement.style.transition = 'transform 0.15s cubic-bezier(0.25,0.46,0.45,0.94), box-shadow 0.15s ease, border-radius 0.22s ease';
-                            windowElement.style.transform = `scale(${currentScale})`;
-                            windowElement.style.boxShadow = '0 4px 16px rgba(0,0,0,0.3)';
-                            setTimeout(() => {
-                                if (windowElement._dragState?.isDragging) {
-                                    windowElement.style.transition = 'box-shadow 0.15s ease';
-                                }
-                            }, 150);
-                        } else {
-                            windowElement.style.transition = 'transform 0.18s var(--m-ease-overshoot), box-shadow 0.18s ease, border-radius 0.22s ease';
-                            windowElement.style.transform = `scale(${currentScale})`;
-                            windowElement.style.boxShadow = '0 28px 56px rgba(0,0,0,0.45), 0 8px 20px rgba(0,0,0,0.25)';
-                            setTimeout(() => {
-                                if (windowElement._dragState?.isDragging) {
-                                    windowElement.style.transition = 'box-shadow 0.18s ease';
-                                }
-                            }, 180);
-                        }
                     }
 
                     windowElement._dragState = {
+                        startX: startClientX,
+                        startY: startClientY,
                         lastX: curClientX,
                         curClientX: curClientX,
                         curClientY: curClientY,
                         isDragging: true,
+                        dragAnimStarted: false,
                         tiltTimeout: null,
                         currentTilt: 0,
                         targetTilt: 0,
-                        scale: currentScale,
+                        scale: 1,
                         animFrame: null,
                         shrinkAnim: shrinkAnim
                     };
@@ -40206,18 +40177,61 @@ ${assistantAnswer.slice(0, 1000)}
                     windowElement._dragState.updateTilt = updateTilt;
                 };
 
+                const activateDragAnim = () => {
+                    const ds = windowElement._dragState;
+                    if (!ds || !ds.isDragging || ds.dragAnimStarted) return;
+                    ds.dragAnimStarted = true;
+                    if (!windowDragAnimEnabled) return;
+
+                    const currentScale = windowDragStyle === 'sink' ? 0.96 : 1.03;
+                    ds.scale = currentScale;
+
+                    const w = windowElement.offsetWidth || 300;
+                    const h = windowElement.offsetHeight || 200;
+                    offsetX = w * (1 - currentScale) / 2 + offsetX * currentScale;
+                    offsetY = h * (1 - currentScale) / 2 + offsetY * currentScale;
+
+                    windowElement.style.transformOrigin = 'center center';
+                    if (windowDragStyle === 'sink') {
+                        windowElement.style.transition = 'transform 0.15s cubic-bezier(0.25,0.46,0.45,0.94), box-shadow 0.15s ease, border-radius 0.22s ease';
+                        windowElement.style.transform = `scale(${currentScale})`;
+                        windowElement.style.boxShadow = '0 4px 16px rgba(0,0,0,0.3)';
+                        setTimeout(() => {
+                            if (windowElement._dragState?.isDragging) {
+                                windowElement.style.transition = 'box-shadow 0.15s ease';
+                            }
+                        }, 150);
+                    } else {
+                        windowElement.style.transition = 'transform 0.18s var(--m-ease-overshoot), box-shadow 0.18s ease, border-radius 0.22s ease';
+                        windowElement.style.transform = `scale(${currentScale})`;
+                        windowElement.style.boxShadow = '0 28px 56px rgba(0,0,0,0.45), 0 8px 20px rgba(0,0,0,0.25)';
+                        setTimeout(() => {
+                            if (windowElement._dragState?.isDragging) {
+                                windowElement.style.transition = 'box-shadow 0.18s ease';
+                            }
+                        }, 180);
+                    }
+                };
+
                 const onMouseDown = (e) => {
                     if (e.target.closest('.window-controls')) return;
                     if (typeof e.button === 'number' && e.button !== 0) return;
 
                     bringWindowToFront(windowElement);
 
+                    const appData = openApps.get(id);
+                    const needsUnsnapWait = Boolean(appData && (appData.isMaximized || appData.isSnapped));
+
                     _pendingDrag = {
                         startX: e.clientX,
                         startY: e.clientY,
-                        started: false,
+                        moved: false,
                         isTouch: Boolean(e._isTouch)
                     };
+
+                    if (!needsUnsnapWait) {
+                        startDragMovement(e.clientX, e.clientY, e.clientX, e.clientY);
+                    }
 
                     document.addEventListener('mousemove', onMouseMove);
                     document.addEventListener('mouseup', onMouseUp);
@@ -40236,16 +40250,26 @@ ${assistantAnswer.slice(0, 1000)}
                 };
 
                 const onMouseMove = (e) => {
-                    if (_pendingDrag && !_pendingDrag.started) {
-                        const dist = Math.hypot(e.clientX - _pendingDrag.startX, e.clientY - _pendingDrag.startY);
-                        if (dist < DRAG_THRESHOLD_PX) return;
-                        _pendingDrag.started = true;
-                        beginWindowDrag(_pendingDrag.startX, _pendingDrag.startY, e.clientX, e.clientY);
+                    const dist = _pendingDrag
+                        ? Math.hypot(e.clientX - _pendingDrag.startX, e.clientY - _pendingDrag.startY)
+                        : 0;
+
+                    if (_pendingDrag && dist > 0) {
+                        _pendingDrag.moved = true;
                     }
 
-                    if (!windowElement._dragState?.isDragging) return;
+                    if (!windowElement._dragState?.isDragging) {
+                        if (!_pendingDrag || dist < UNSNAP_DRAG_THRESHOLD_PX) return;
+                        startDragMovement(_pendingDrag.startX, _pendingDrag.startY, e.clientX, e.clientY);
+                    }
 
                     const ds = windowElement._dragState;
+                    if (!ds || !ds.isDragging) return;
+
+                    if (!ds.dragAnimStarted && Math.hypot(e.clientX - ds.startX, e.clientY - ds.startY) >= DRAG_ANIM_THRESHOLD_PX) {
+                        activateDragAnim();
+                    }
+
                     ds.curClientX = e.clientX;
                     ds.curClientY = e.clientY;
 
@@ -40296,7 +40320,7 @@ ${assistantAnswer.slice(0, 1000)}
                         }
                     }
 
-                    if (ds && windowDragAnimEnabled && windowTiltEnabled) {
+                    if (ds && ds.dragAnimStarted && windowDragAnimEnabled && windowTiltEnabled) {
                         const vx = e.clientX - ds.lastX;
                         ds.lastX = e.clientX;
 
@@ -40339,8 +40363,12 @@ ${assistantAnswer.slice(0, 1000)}
                         windowElement._emergencyStop = null;
                     }
 
-                    if (!windowElement._dragState?.isDragging) {
-                        if (pending && pending.isTouch && !pending.started && !e._emergency) {
+                    const ds = windowElement._dragState;
+                    const didDragAnim = Boolean(ds?.dragAnimStarted);
+                    const didActualMove = Boolean(pending?.moved && (didDragAnim || !ds));
+
+                    if (!ds?.isDragging) {
+                        if (pending && pending.isTouch && !didActualMove && !e._emergency) {
                             const now = Date.now();
                             const dist = Math.hypot((e.clientX || 0) - _lastHeaderTapX, (e.clientY || 0) - _lastHeaderTapY);
                             if (now - _lastHeaderTapTs < 320 && dist < 28) {
@@ -40358,7 +40386,6 @@ ${assistantAnswer.slice(0, 1000)}
                     header.style.cursor = 'grab';
                     document.body.classList.remove('slider-dragging');
 
-                    const ds = windowElement._dragState;
                     if (ds.tiltTimeout) clearTimeout(ds.tiltTimeout);
                     if (ds.animFrame) cancelAnimationFrame(ds.animFrame);
 
@@ -40372,9 +40399,26 @@ ${assistantAnswer.slice(0, 1000)}
                     ds.isDragging = false;
                     windowElement._dragState = null;
 
+                    if (!didDragAnim && pending && pending.isTouch && !e._emergency) {
+                        const totalDist = Math.hypot((e.clientX || 0) - pending.startX, (e.clientY || 0) - pending.startY);
+                        if (totalDist < DRAG_ANIM_THRESHOLD_PX) {
+                            const now = Date.now();
+                            const tapDist = Math.hypot((e.clientX || 0) - _lastHeaderTapX, (e.clientY || 0) - _lastHeaderTapY);
+                            if (now - _lastHeaderTapTs < 320 && tapDist < 28) {
+                                _lastHeaderTapTs = 0;
+                                toggleHeaderMaximize();
+                                return;
+                            } else {
+                                _lastHeaderTapTs = now;
+                                _lastHeaderTapX = e.clientX || 0;
+                                _lastHeaderTapY = e.clientY || 0;
+                            }
+                        }
+                    }
+
                     const willSnap = !e._emergency && Boolean(getEdgeSnapType(e));
                     if (unfinishedShrink && !willSnap) {
-                        windowElement.style.transition = windowDragAnimEnabled
+                        windowElement.style.transition = (didDragAnim && windowDragAnimEnabled)
                             ? 'width 0.16s ease-out, height 0.16s ease-out, transform 0.4s var(--os-ease-pop), box-shadow 0.3s ease'
                             : 'width 0.16s ease-out, height 0.16s ease-out';
                         windowElement.style.width = `${unfinishedShrink.restoredW}px`;
@@ -40382,7 +40426,7 @@ ${assistantAnswer.slice(0, 1000)}
                         updateWindowContentLayout(windowElement);
                     }
 
-                    if (windowDragAnimEnabled) {
+                    if (didDragAnim && windowDragAnimEnabled) {
                         windowElement.style.transformOrigin = 'center center';
                         if (!unfinishedShrink || willSnap) {
                             windowElement.style.transition = 'transform 0.4s var(--os-ease-pop), box-shadow 0.3s ease';
@@ -76114,11 +76158,26 @@ body.light-mode #ac-root {
     width:32px; height:32px; border-radius:9px; background:var(--ac); color:#fff;
     display:flex; align-items:center; justify-content:center; font-size:14px; flex-shrink:0;
 }
-.ac-brand-title { font-size:14px; font-weight:700; line-height:1.2; }
-.ac-brand-sub { font-size:11px; color:var(--tx2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ac-header-actions { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.ac-brand-title { font-size:14px; font-weight:700; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ac-brand-sub { font-size:11px; color:var(--tx2); white-space:nowrap; }
+.ac-stepper {
+    display:flex; align-items:center; gap:4px; background:var(--inp);
+    border:1px solid var(--br); border-radius:10px; padding:3px; overflow-x:auto;
+}
+.ac-step-btn {
+    display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:7px;
+    border:none; background:transparent; color:var(--tx2); font-size:11px; font-weight:600;
+    cursor:pointer; white-space:nowrap; transition:all .15s ease; font-family:inherit;
+}
+.ac-step-btn:hover { color:var(--tx); background:var(--hv); }
+.ac-step-btn.active { background:var(--ac); color:#fff; }
+.ac-step-num {
+    width:17px; height:17px; border-radius:99px; background:rgba(255,255,255,0.12);
+    display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700;
+}
+.ac-step-btn.active .ac-step-num { background:rgba(255,255,255,0.25); }
 .ac-btn {
-    display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:8px;
+    display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px;
     border:1px solid transparent; cursor:pointer; font-size:12px; font-family:inherit; font-weight:600;
     transition:all .14s ease; white-space:nowrap;
 }
@@ -76127,76 +76186,103 @@ body.light-mode #ac-root {
 .ac-btn.sec:hover { background:rgba(128,128,128,0.18); }
 .ac-btn.pri { background:var(--ac); color:#fff; }
 .ac-btn.pri:hover { filter:brightness(1.1); }
-#ac-body { display:flex; flex:1; min-height:0; overflow:hidden; }
-#ac-sidebar {
-    width:276px; flex-shrink:0; border-right:1px solid var(--br);
-    display:flex; flex-direction:column; padding:12px; gap:10px; overflow-y:auto;
+.ac-btn.suc { background:#16a34a; color:#fff; }
+.ac-btn.suc:hover { filter:brightness(1.1); }
+.ac-btn:disabled { opacity:0.4; cursor:not-allowed; }
+.ac-badge-count {
+    font-size:10px; padding:1px 6px; border-radius:99px; background:rgba(128,128,128,0.22);
 }
-.ac-section {
-    background:var(--card); border:1px solid var(--br); border-radius:10px;
-    padding:10px 11px; display:flex; flex-direction:column; gap:8px;
+#ac-viewport {
+    flex:1; min-height:0; position:relative; overflow:hidden; display:flex; flex-direction:column;
 }
-.ac-section-title {
-    font-size:11px; font-weight:700; color:var(--tx2); letter-spacing:0.04em;
-    display:flex; align-items:center; justify-content:space-between;
+#ac-slides-track {
+    display:flex; flex:1; min-height:0; width:100%;
+    transition:transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change:transform;
 }
-.ac-field { display:flex; flex-direction:column; gap:4px; }
+.ac-slide {
+    flex:0 0 100%; width:100%; height:100%; box-sizing:border-box;
+    padding:18px 24px; overflow-y:auto; display:flex; flex-direction:column; gap:14px;
+}
+.ac-slide-center {
+    max-width:620px; width:100%; margin:auto; display:flex; flex-direction:column; gap:14px;
+}
+.ac-card {
+    background:var(--card); border:1px solid var(--br); border-radius:12px;
+    padding:16px 18px; display:flex; flex-direction:column; gap:12px;
+}
+.ac-slide-heading { font-size:16px; font-weight:700; margin:0; }
+.ac-slide-desc { font-size:12px; color:var(--tx2); margin:2px 0 0 0; }
+.ac-field { display:flex; flex-direction:column; gap:5px; }
 .ac-field label { font-size:11px; font-weight:600; color:var(--tx2); }
-.ac-row-2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-#ac-sidebar input, #ac-sidebar select, #ac-sidebar textarea {
-    width:100%; padding:7px 9px; border-radius:7px; border:1px solid var(--inp-b);
-    background:var(--inp); color:var(--tx); font-size:12px; font-family:inherit; outline:none;
+.ac-row-2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.ac-input, .ac-select, .ac-textarea {
+    width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--inp-b);
+    background:var(--inp); color:var(--tx); font-size:13px; font-family:inherit; outline:none;
     box-sizing:border-box; transition:border-color .14s;
 }
-#ac-sidebar input:focus, #ac-sidebar select:focus, #ac-sidebar textarea:focus { border-color:var(--ac); }
-#ac-sidebar textarea { min-height:52px; resize:vertical; }
-.ac-source-pill {
-    display:flex; align-items:center; gap:7px; padding:6px 9px; border-radius:7px;
-    background:var(--inp); border:1px dashed var(--inp-b); font-size:11px; color:var(--tx2);
+.ac-input:focus, .ac-select:focus, .ac-textarea:focus { border-color:var(--ac); }
+.ac-textarea { min-height:68px; resize:vertical; }
+.ac-drop-bar {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+    padding:12px 14px; border-radius:10px; background:var(--card); border:1px dashed var(--inp-b);
 }
-.ac-source-pill span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; color:var(--tx); }
-#ac-icon-picker { display:grid; grid-template-columns:repeat(6, 1fr); gap:5px; }
+.ac-source-info { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px; }
+.ac-source-info span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:260px; }
+.ac-tpl-group { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.ac-tpl-btn {
+    padding:4px 9px; border-radius:6px; border:1px solid var(--br); background:var(--hv);
+    color:var(--tx2); font-size:11px; cursor:pointer; transition:all .12s;
+}
+.ac-tpl-btn:hover { color:var(--tx); border-color:var(--ac); }
+#ac-code-editor {
+    flex:1; min-height:240px; width:100%; resize:none; border:1px solid var(--br); border-radius:10px;
+    outline:none; padding:12px 14px; font-family:'Menlo','Monaco','Consolas',monospace; font-size:12.5px;
+    line-height:1.6; background:var(--inp); color:var(--tx); tab-size:4; box-sizing:border-box;
+}
+#ac-code-editor:focus { border-color:var(--ac); }
+.ac-icon-preview-box {
+    display:flex; align-items:center; gap:14px; padding:14px; border-radius:10px;
+    background:var(--inp); border:1px solid var(--br);
+}
+.ac-icon-preview-tile {
+    width:54px; height:54px; border-radius:14px; background:var(--ac); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:24px; flex-shrink:0;
+}
+#ac-icon-picker { display:grid; grid-template-columns:repeat(8, 1fr); gap:8px; }
 .ac-icon-btn {
-    height:32px; border-radius:7px; border:1px solid var(--br);
+    height:38px; border-radius:8px; border:1px solid var(--br);
     background:var(--inp); color:var(--tx); cursor:pointer; display:flex;
-    align-items:center; justify-content:center; font-size:13px; transition:all .12s;
+    align-items:center; justify-content:center; font-size:15px; transition:all .12s;
 }
 .ac-icon-btn:hover { border-color:var(--ac); color:var(--ac); }
 .ac-icon-btn.selected { background:var(--ac); color:#fff; border-color:var(--ac); }
-#ac-main { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
-#ac-tabs {
-    flex-shrink:0; display:flex; align-items:center; justify-content:space-between;
-    padding:0 12px; border-bottom:1px solid var(--br); background:var(--tb); gap:8px;
+.ac-presets { display:flex; gap:6px; flex-wrap:wrap; }
+.ac-preset-btn {
+    padding:4px 10px; border-radius:6px; border:1px solid var(--br); background:var(--hv);
+    color:var(--tx2); font-size:11px; cursor:pointer;
 }
-.ac-tab-group { display:flex; gap:4px; }
-.ac-tab {
-    padding:9px 14px; cursor:pointer; font-size:12px; font-weight:600;
-    border-bottom:2px solid transparent; transition:all .12s; color:var(--tx2);
-    display:flex; align-items:center; gap:6px;
+.ac-preset-btn:hover { color:var(--tx); border-color:var(--ac); }
+.ac-summary-bar {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:10px 14px; border-radius:10px; background:var(--card); border:1px solid var(--br);
+    flex-shrink:0;
 }
-.ac-tab:hover { color:var(--tx); }
-.ac-tab.active { border-bottom-color:var(--ac); color:var(--tx); }
-.ac-badge-count {
-    font-size:10px; padding:1px 6px; border-radius:99px; background:var(--hv); color:var(--tx2);
+.ac-lang-pill {
+    font-size:10px; font-weight:700; padding:2px 7px; border-radius:4px;
+    background:var(--hv); color:var(--tx2); text-transform:uppercase;
 }
-.ac-templates { display:flex; align-items:center; gap:5px; }
-.ac-tpl-btn {
-    padding:3px 8px; border-radius:6px; border:1px solid var(--br); background:transparent;
-    color:var(--tx2); font-size:11px; cursor:pointer; transition:all .12s;
+#ac-preview-host {
+    flex:1; min-height:240px; border:1px solid var(--br); border-radius:10px;
+    overflow:hidden; position:relative; background:#141418;
 }
-.ac-tpl-btn:hover { background:var(--hv); color:var(--tx); }
-#ac-editor-area { flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-#ac-code-editor {
-    flex:1; width:100%; resize:none; border:none; outline:none; padding:14px 16px;
-    font-family:'Menlo','Monaco','Consolas',monospace; font-size:13px;
-    line-height:1.6; background:var(--bg); color:var(--tx); tab-size:4; box-sizing:border-box;
+#ac-installed-view {
+    position:absolute; inset:0; background:var(--bg); z-index:20;
+    display:flex; flex-direction:column; padding:16px 22px; gap:12px; overflow-y:auto;
 }
-#ac-preview-host { flex:1; min-height:0; overflow:hidden; position:relative; }
-#ac-installed-list {
-    flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px;
-}
+#ac-root .hidden { display:none !important; }
 .ac-installed-item {
-    display:flex; align-items:center; gap:12px; padding:11px 13px; border-radius:10px;
+    display:flex; align-items:center; gap:12px; padding:11px 14px; border-radius:10px;
     background:var(--card); border:1px solid var(--br); transition:border-color .14s;
 }
 .ac-installed-item:hover { border-color:var(--ac); }
@@ -76206,10 +76292,6 @@ body.light-mode #ac-root {
 }
 .ac-installed-info { flex:1; min-width:0; }
 .ac-installed-name { font-weight:700; font-size:13px; display:flex; align-items:center; gap:7px; }
-.ac-lang-pill {
-    font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px;
-    background:var(--hv); color:var(--tx2); text-transform:uppercase;
-}
 .ac-installed-desc { font-size:11px; color:var(--tx2); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ac-item-actions { display:flex; gap:6px; flex-shrink:0; }
 .ac-item-btn {
@@ -76218,11 +76300,12 @@ body.light-mode #ac-root {
 }
 .ac-item-btn.pri { background:var(--ac); color:#fff; border-color:var(--ac); }
 .ac-item-btn.danger:hover { background:#ef4444; color:#fff; border-color:#ef4444; }
-#ac-status {
-    flex-shrink:0; display:flex; align-items:center; gap:10px;
-    padding:6px 14px; background:var(--tb); border-top:1px solid var(--br);
-    font-size:11px; color:var(--tx2);
+#ac-footer {
+    flex-shrink:0; display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:10px 16px; background:var(--tb); border-top:1px solid var(--br);
 }
+#ac-status-text { font-size:11px; color:var(--tx2); display:flex; align-items:center; gap:6px; }
+.ac-footer-nav { display:flex; align-items:center; gap:8px; }
 </style>
 <div id="ac-root">
   <div id="ac-header">
@@ -76230,161 +76313,267 @@ body.light-mode #ac-root {
       <div class="ac-brand-icon" id="ac-live-icon"><i class="fas fa-cube"></i></div>
       <div style="min-width:0;">
         <div class="ac-brand-title" id="ac-live-title">App Creator</div>
-        <div class="ac-brand-sub">HTML・Python・C / C++・JavaScript のファイルからアプリを作成</div>
+        <div class="ac-brand-sub" id="ac-lang-badge-top">HTML / Web</div>
       </div>
     </div>
-    <div class="ac-header-actions">
-      <input type="file" id="ac-local-file-input" class="hidden" accept=".html,.htm,.py,.pyw,.c,.cpp,.cc,.h,.js,.mjs,.txt">
-      <button class="ac-btn sec" id="ac-import-btn"><i class="fas fa-folder-open"></i> ファイルを選択</button>
-      <button class="ac-btn sec" id="ac-local-btn" title="PCからファイルを読み込む"><i class="fas fa-upload"></i> PC読込</button>
-      <button class="ac-btn pri" id="ac-install-btn"><i class="fas fa-plus"></i> アプリを作成</button>
+    <div class="ac-stepper" id="ac-stepper">
+      <button class="ac-step-btn active" data-step="0"><span class="ac-step-num">1</span>ファイル</button>
+      <button class="ac-step-btn" data-step="1"><span class="ac-step-num">2</span>名前・言語</button>
+      <button class="ac-step-btn" data-step="2"><span class="ac-step-num">3</span>アイコン</button>
+      <button class="ac-step-btn" data-step="3"><span class="ac-step-num">4</span>サイズ・情報</button>
+      <button class="ac-step-btn" data-step="4"><span class="ac-step-num">5</span>作成</button>
+    </div>
+    <button class="ac-btn sec" id="ac-toggle-installed-btn">
+      <i class="fas fa-th-large"></i> 作成済み <span class="ac-badge-count" id="ac-installed-count">0</span>
+    </button>
+  </div>
+
+  <div id="ac-viewport">
+    <div id="ac-slides-track">
+      <!-- Slide 1: ファイル読み込み・ソース入力 -->
+      <div class="ac-slide" data-slide="0">
+        <div>
+          <h3 class="ac-slide-heading">1. アプリにするファイルを選択</h3>
+          <p class="ac-slide-desc">HTML・Python・C・C++・JavaScript のファイルを読み込むか、直接コードを入力してください。</p>
+        </div>
+        <div class="ac-drop-bar">
+          <div class="ac-source-info">
+            <input type="file" id="ac-local-file-input" class="hidden" accept=".html,.htm,.py,.pyw,.c,.cpp,.cc,.h,.js,.mjs,.txt">
+            <button class="ac-btn pri" id="ac-import-btn"><i class="fas fa-folder-open"></i> ファイルを選択</button>
+            <button class="ac-btn sec" id="ac-local-btn"><i class="fas fa-upload"></i> PC読込</button>
+            <span id="ac-source-label" style="color:var(--tx2);">未選択（直接入力も可）</span>
+          </div>
+          <div class="ac-tpl-group">
+            <span style="font-size:11px;color:var(--tx2);">雛形:</span>
+            <button class="ac-tpl-btn" data-tpl="html">HTML</button>
+            <button class="ac-tpl-btn" data-tpl="python">Python</button>
+            <button class="ac-tpl-btn" data-tpl="c">C言語</button>
+            <button class="ac-tpl-btn" data-tpl="javascript">JS</button>
+          </div>
+        </div>
+        <textarea id="ac-code-editor" spellcheck="false" placeholder="上の「ファイルを選択」からファイルを選ぶか、ここにHTML / Python / C / JavaScriptのコードを貼り付けてください（ドラッグ＆ドロップ対応）。"></textarea>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--tx2);">
+          <span>判定言語: <strong id="ac-lang-badge" style="color:var(--tx);">HTML / Web</strong></span>
+          <span id="ac-char-count">0 文字</span>
+        </div>
+      </div>
+
+      <!-- Slide 2: アプリ名・実行言語 -->
+      <div class="ac-slide" data-slide="1">
+        <div class="ac-slide-center">
+          <div>
+            <h3 class="ac-slide-heading">2. アプリ名と実行言語</h3>
+            <p class="ac-slide-desc">ランチャーに表示される名前と、実行に使用する言語を設定します。</p>
+          </div>
+          <div class="ac-card">
+            <div class="ac-field">
+              <label>アプリ名 *</label>
+              <input id="ac-name" class="ac-input" type="text" placeholder="例: 素数計算ツール">
+            </div>
+            <div class="ac-field">
+              <label>実行言語</label>
+              <select id="ac-lang" class="ac-select">
+                <option value="auto">自動判定</option>
+                <option value="html">HTML / Web</option>
+                <option value="python">Python 3</option>
+                <option value="c">C言語 (GCC)</option>
+                <option value="cpp">C++</option>
+                <option value="javascript">JavaScript</option>
+                <option value="raylib">C言語 (Raylib 2D)</option>
+                <option value="devkitpro">C言語 (GBA)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide 3: アイコン設定 -->
+      <div class="ac-slide" data-slide="2">
+        <div class="ac-slide-center">
+          <div>
+            <h3 class="ac-slide-heading">3. アプリアイコンの設定</h3>
+            <p class="ac-slide-desc">アプリの見た目に使うアイコンを選択してください。</p>
+          </div>
+          <div class="ac-card">
+            <div class="ac-icon-preview-box">
+              <div class="ac-icon-preview-tile" id="ac-icon-big-preview" style="cursor:pointer;overflow:hidden;" title="クリックして画像を選択"><i class="fas fa-cube"></i></div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:14px;font-weight:700;" id="ac-icon-preview-name">マイアプリ</div>
+                <div style="font-size:11px;color:var(--tx2);margin-top:2px;" id="ac-icon-preview-class">fas fa-cube</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button class="ac-btn pri" id="ac-icon-file-btn" type="button"><i class="fas fa-image"></i> 画像を選択</button>
+                <button class="ac-btn sec hidden" id="ac-icon-clear-btn" type="button" title="画像アイコンを解除"><i class="fas fa-times"></i></button>
+              </div>
+            </div>
+            <div id="ac-icon-picker">
+              ${[
+                'fas fa-cube', 'fas fa-terminal', 'fas fa-code', 'fas fa-gamepad',
+                'fas fa-calculator', 'fas fa-file-alt', 'fas fa-chart-bar', 'fas fa-globe',
+                'fas fa-tools', 'fas fa-paint-brush', 'fas fa-camera', 'fas fa-music',
+                'fas fa-bolt', 'fas fa-book', 'fas fa-cloud', 'fas fa-star',
+                'fas fa-flask', 'fas fa-cog', 'fas fa-rocket', 'fas fa-robot',
+                'fas fa-database', 'fas fa-microchip', 'fas fa-compass', 'fas fa-fire'
+              ].map(ic => `<button class="ac-icon-btn" data-icon="${ic}" title="${ic}"><i class="${ic}"></i></button>`).join('')}
+            </div>
+            <div class="ac-field">
+              <label>カスタムアイコンクラス (FontAwesome)</label>
+              <input id="ac-icon-custom" class="ac-input" type="text" placeholder="fas fa-cube" value="fas fa-cube">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide 4: ウィンドウサイズ・情報設定 -->
+      <div class="ac-slide" data-slide="3">
+        <div class="ac-slide-center">
+          <div>
+            <h3 class="ac-slide-heading">4. ウィンドウサイズ・詳細情報</h3>
+            <p class="ac-slide-desc">アプリを開いたときのウィンドウサイズやメタ情報を設定します。</p>
+          </div>
+          <div class="ac-card">
+            <div class="ac-row-2">
+              <div class="ac-field">
+                <label>ウィンドウ幅 (px)</label>
+                <input id="ac-width" class="ac-input" type="number" value="800" min="300" max="1920">
+              </div>
+              <div class="ac-field">
+                <label>ウィンドウ高さ (px)</label>
+                <input id="ac-height" class="ac-input" type="number" value="560" min="200" max="1080">
+              </div>
+            </div>
+            <div class="ac-presets">
+              <span style="font-size:11px;color:var(--tx2);align-self:center;">プリセット:</span>
+              <button class="ac-preset-btn" data-w="480" data-h="360">コンパクト (480×360)</button>
+              <button class="ac-preset-btn" data-w="800" data-h="560">標準 (800×560)</button>
+              <button class="ac-preset-btn" data-w="1080" data-h="720">ワイド (1080×720)</button>
+            </div>
+            <div class="ac-field">
+              <label>複数起動</label>
+              <select id="ac-multi" class="ac-select">
+                <option value="false">無効（1ウィンドウのみ）</option>
+                <option value="true">有効（複数ウィンドウ起動）</option>
+              </select>
+            </div>
+          </div>
+          <div class="ac-card">
+            <div class="ac-field">
+              <label>アプリID（英数字・ハイフン）</label>
+              <input id="ac-id" class="ac-input" type="text" placeholder="自動生成">
+            </div>
+            <div class="ac-row-2">
+              <div class="ac-field">
+                <label>バージョン</label>
+                <input id="ac-version" class="ac-input" type="text" value="1.0.0">
+              </div>
+              <div class="ac-field">
+                <label>作成者</label>
+                <input id="ac-author" class="ac-input" type="text" placeholder="名前（任意）">
+              </div>
+            </div>
+            <div class="ac-field">
+              <label>説明</label>
+              <textarea id="ac-desc" class="ac-textarea" placeholder="アプリの説明（任意）"></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide 5: 確認・プレビュー・作成 -->
+      <div class="ac-slide" data-slide="4">
+        <div class="ac-summary-bar">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div class="ac-brand-icon" id="ac-sum-icon"><i class="fas fa-cube"></i></div>
+            <div style="min-width:0;">
+              <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;">
+                <span id="ac-sum-name">未設定</span>
+                <span class="ac-lang-pill" id="ac-sum-lang">HTML</span>
+              </div>
+              <div style="font-size:11px;color:var(--tx2);" id="ac-sum-meta">800 × 560 px</div>
+            </div>
+          </div>
+          <button class="ac-btn sec" id="ac-rerun-preview-btn"><i class="fas fa-sync-alt"></i> プレビュー再実行</button>
+        </div>
+        <div id="ac-preview-host"></div>
+      </div>
+    </div>
+
+    <!-- 作成済みアプリ一覧ビュー -->
+    <div id="ac-installed-view" class="hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <h3 class="ac-slide-heading">作成済みアプリ</h3>
+          <p class="ac-slide-desc">作成したアプリの起動・編集・削除ができます。</p>
+        </div>
+        <button class="ac-btn sec" id="ac-back-wizard-btn"><i class="fas fa-arrow-left"></i> 作成画面に戻る</button>
+      </div>
+      <div id="ac-installed-list" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
   </div>
-  <div id="ac-body">
-    <div id="ac-sidebar">
-      <div class="ac-section">
-        <div class="ac-section-title"><span>基本設定</span><span id="ac-lang-badge" class="ac-lang-pill">HTML</span></div>
-        <div class="ac-source-pill">
-          <i class="fas fa-file-code"></i>
-          <span id="ac-source-label">コード直接入力</span>
-        </div>
-        <div class="ac-field">
-          <label>アプリ名</label>
-          <input id="ac-name" type="text" placeholder="例: 素数計算ツール">
-        </div>
-        <div class="ac-field">
-          <label>実行言語</label>
-          <select id="ac-lang">
-            <option value="auto">自動判定</option>
-            <option value="html">HTML / Web</option>
-            <option value="python">Python 3</option>
-            <option value="c">C言語 (GCC)</option>
-            <option value="cpp">C++</option>
-            <option value="javascript">JavaScript</option>
-            <option value="raylib">C言語 (Raylib 2D)</option>
-            <option value="devkitpro">C言語 (GBA)</option>
-          </select>
-        </div>
-      </div>
 
-      <div class="ac-section">
-        <div class="ac-section-title"><span>アイコン</span></div>
-        <div id="ac-icon-picker">
-          ${[
-            'fas fa-cube', 'fas fa-terminal', 'fas fa-code', 'fas fa-gamepad',
-            'fas fa-calculator', 'fas fa-file-alt', 'fas fa-chart-bar', 'fas fa-globe',
-            'fas fa-tools', 'fas fa-paint-brush', 'fas fa-camera', 'fas fa-music',
-            'fas fa-bolt', 'fas fa-book', 'fas fa-cloud', 'fas fa-star',
-            'fas fa-flask', 'fas fa-cog'
-          ].map(ic => `<button class="ac-icon-btn" data-icon="${ic}" title="${ic}"><i class="${ic}"></i></button>`).join('')}
-        </div>
-        <input id="ac-icon-custom" type="text" placeholder="fas fa-cube" value="fas fa-cube">
-      </div>
-
-      <div class="ac-section">
-        <div class="ac-section-title"><span>ウィンドウ設定</span></div>
-        <div class="ac-row-2">
-          <div class="ac-field">
-            <label>幅 (px)</label>
-            <input id="ac-width" type="number" value="800" min="300" max="1920">
-          </div>
-          <div class="ac-field">
-            <label>高さ (px)</label>
-            <input id="ac-height" type="number" value="560" min="200" max="1080">
-          </div>
-        </div>
-        <div class="ac-field">
-          <label>複数起動</label>
-          <select id="ac-multi">
-            <option value="false">無効（1つのみ）</option>
-            <option value="true">有効（複数起動）</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="ac-section">
-        <div class="ac-section-title"><span>メタ情報</span></div>
-        <div class="ac-field">
-          <label>アプリID</label>
-          <input id="ac-id" type="text" placeholder="自動生成">
-        </div>
-        <div class="ac-row-2">
-          <div class="ac-field">
-            <label>バージョン</label>
-            <input id="ac-version" type="text" value="1.0.0">
-          </div>
-          <div class="ac-field">
-            <label>作成者</label>
-            <input id="ac-author" type="text" placeholder="名前">
-          </div>
-        </div>
-        <div class="ac-field">
-          <label>説明</label>
-          <textarea id="ac-desc" placeholder="アプリの概要"></textarea>
-        </div>
-      </div>
-    </div>
-
-    <div id="ac-main">
-      <div id="ac-tabs">
-        <div class="ac-tab-group">
-          <div class="ac-tab active" data-tab="editor">ソースコード</div>
-          <div class="ac-tab" data-tab="preview">プレビュー</div>
-          <div class="ac-tab" data-tab="installed">作成済み <span class="ac-badge-count" id="ac-installed-count">0</span></div>
-        </div>
-        <div class="ac-templates">
-          <span style="font-size:11px;color:var(--tx2);margin-right:2px;">雛形:</span>
-          <button class="ac-tpl-btn" data-tpl="html">HTML</button>
-          <button class="ac-tpl-btn" data-tpl="python">Python</button>
-          <button class="ac-tpl-btn" data-tpl="c">C言語</button>
-          <button class="ac-tpl-btn" data-tpl="javascript">JS</button>
-        </div>
-      </div>
-      <div id="ac-editor-area">
-        <textarea id="ac-code-editor" spellcheck="false" placeholder="上の「ファイルを選択」からファイルを選ぶか、ここにHTML / Python / C / JavaScriptのコードを入力してください。"></textarea>
-      </div>
-      <div id="ac-preview-host" class="hidden"></div>
-      <div id="ac-installed-list" class="hidden"></div>
-    </div>
-  </div>
-  <div id="ac-status">
+  <div id="ac-footer">
     <span id="ac-status-text"><i class="fas fa-circle" style="color:#22c55e;font-size:8px;"></i> 準備完了</span>
-    <span style="flex:1"></span>
-    <span id="ac-char-count">0 文字</span>
+    <div class="ac-footer-nav">
+      <button class="ac-btn sec" id="ac-prev-btn" disabled><i class="fas fa-chevron-left"></i> 戻る</button>
+      <button class="ac-btn pri" id="ac-next-btn">次へ <i class="fas fa-chevron-right"></i></button>
+      <button class="ac-btn suc hidden" id="ac-install-btn"><i class="fas fa-check"></i> アプリを作成</button>
+    </div>
   </div>
 </div>`;
 
-                        const win = createWindow(windowId, 'App Creator', AC_HTML, 1060, 700, true, { fullBleed: true });
+                        const win = createWindow(windowId, 'App Creator', AC_HTML, 960, 660, true, { fullBleed: true });
                         setWindowContentStyle(win, 'padding:0;overflow:hidden;');
 
-                        const codeEditor = win.querySelector('#ac-code-editor');
-                        const editorArea = win.querySelector('#ac-editor-area');
-                        const previewHost = win.querySelector('#ac-preview-host');
+                        const slidesTrack = win.querySelector('#ac-slides-track');
+                        const stepBtns = win.querySelectorAll('.ac-step-btn[data-step]');
+                        const prevBtn = win.querySelector('#ac-prev-btn');
+                        const nextBtn = win.querySelector('#ac-next-btn');
+                        const installBtn = win.querySelector('#ac-install-btn');
+                        const toggleInstalledBtn = win.querySelector('#ac-toggle-installed-btn');
+                        const backWizardBtn = win.querySelector('#ac-back-wizard-btn');
+                        const installedView = win.querySelector('#ac-installed-view');
                         const installedList = win.querySelector('#ac-installed-list');
                         const installedCount = win.querySelector('#ac-installed-count');
+
+                        const codeEditor = win.querySelector('#ac-code-editor');
+                        const previewHost = win.querySelector('#ac-preview-host');
+                        const rerunPreviewBtn = win.querySelector('#ac-rerun-preview-btn');
                         const nameInput = win.querySelector('#ac-name');
                         const idInput = win.querySelector('#ac-id');
                         const langSelect = win.querySelector('#ac-lang');
                         const langBadge = win.querySelector('#ac-lang-badge');
+                        const langBadgeTop = win.querySelector('#ac-lang-badge-top');
                         const sourceLabel = win.querySelector('#ac-source-label');
                         const liveIcon = win.querySelector('#ac-live-icon');
                         const liveTitle = win.querySelector('#ac-live-title');
+                        const iconBigPreview = win.querySelector('#ac-icon-big-preview');
+                        const iconPreviewName = win.querySelector('#ac-icon-preview-name');
+                        const iconPreviewClass = win.querySelector('#ac-icon-preview-class');
+                        const sumIcon = win.querySelector('#ac-sum-icon');
+                        const sumName = win.querySelector('#ac-sum-name');
+                        const sumLang = win.querySelector('#ac-sum-lang');
+                        const sumMeta = win.querySelector('#ac-sum-meta');
                         const descInput = win.querySelector('#ac-desc');
                         const versionInput = win.querySelector('#ac-version');
                         const authorInput = win.querySelector('#ac-author');
                         const iconPicker = win.querySelector('#ac-icon-picker');
                         const iconCustom = win.querySelector('#ac-icon-custom');
+                        const iconFileBtn = win.querySelector('#ac-icon-file-btn');
+                        const iconClearBtn = win.querySelector('#ac-icon-clear-btn');
                         const widthInput = win.querySelector('#ac-width');
                         const heightInput = win.querySelector('#ac-height');
                         const multiSelect = win.querySelector('#ac-multi');
-                        const installBtn = win.querySelector('#ac-install-btn');
                         const importBtn = win.querySelector('#ac-import-btn');
                         const localBtn = win.querySelector('#ac-local-btn');
                         const localFileInput = win.querySelector('#ac-local-file-input');
                         const statusText = win.querySelector('#ac-status-text');
                         const charCount = win.querySelector('#ac-char-count');
 
+                        let currentSlide = 0;
+                        const TOTAL_SLIDES = 5;
+                        let showingInstalled = false;
                         let selectedIcon = 'fas fa-cube';
+                        let selectedIconImage = null;
                         let selectedSourceName = '';
                         let selectedBaseDir = '';
                         let previewCleanup = null;
@@ -76441,12 +76630,61 @@ body.light-mode #ac-root {
 
                         function updateLangBadge() {
                             const lang = getResolvedLang();
-                            langBadge.textContent = LANG_LABELS[lang] || lang.toUpperCase();
+                            const label = LANG_LABELS[lang] || lang.toUpperCase();
+                            langBadge.textContent = label;
+                            langBadgeTop.textContent = label;
                         }
 
                         function updateLiveBrand() {
+                            const displayName = nameInput.value.trim() || 'マイアプリ';
                             liveTitle.textContent = nameInput.value.trim() || 'App Creator';
-                            liveIcon.innerHTML = `<i class="${selectedIcon}"></i>`;
+                            const iconHtml = selectedIconImage
+                                ? `<img src="${selectedIconImage}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+                                : `<i class="${selectedIcon}"></i>`;
+                            liveIcon.innerHTML = iconHtml;
+                            liveIcon.style.background = selectedIconImage ? 'transparent' : '';
+                            liveIcon.style.overflow = 'hidden';
+                            iconBigPreview.innerHTML = iconHtml;
+                            iconBigPreview.style.background = selectedIconImage ? 'transparent' : '';
+                            iconPreviewName.textContent = displayName;
+                            iconPreviewClass.textContent = selectedIconImage ? 'カスタム画像アイコン' : selectedIcon;
+                            iconClearBtn.classList.toggle('hidden', !selectedIconImage);
+                            sumIcon.innerHTML = iconHtml;
+                            sumIcon.style.background = selectedIconImage ? 'transparent' : '';
+                            sumIcon.style.overflow = 'hidden';
+                            sumName.textContent = displayName;
+                            sumLang.textContent = LANG_LABELS[getResolvedLang()] || getResolvedLang();
+                            const w = parseInt(widthInput.value, 10) || 800;
+                            const h = parseInt(heightInput.value, 10) || 560;
+                            sumMeta.textContent = `${w} × ${h} px${selectedSourceName ? ' / ' + selectedSourceName : ''}`;
+                        }
+
+                        function resizeIconDataUrl(src) {
+                            return new Promise((resolve) => {
+                                if (/^data:image\/svg\+xml/i.test(src) && src.length < 32768) {
+                                    resolve(src);
+                                    return;
+                                }
+                                const img = new Image();
+                                img.onload = () => {
+                                    try {
+                                        const size = 128;
+                                        const canvas = document.createElement('canvas');
+                                        canvas.width = size;
+                                        canvas.height = size;
+                                        const ctx = canvas.getContext('2d');
+                                        const scale = Math.max(size / img.width, size / img.height);
+                                        const dw = img.width * scale;
+                                        const dh = img.height * scale;
+                                        ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+                                        resolve(canvas.toDataURL('image/png'));
+                                    } catch (_) {
+                                        resolve(src);
+                                    }
+                                };
+                                img.onerror = () => resolve(src);
+                                img.src = src;
+                            });
                         }
 
                         function setStatus(msg, type = 'info') {
@@ -76463,6 +76701,53 @@ body.light-mode #ac-root {
                             previewHost.innerHTML = '';
                         }
 
+                        function runSlidePreview() {
+                            stopPreview();
+                            updateLiveBrand();
+                            const previewMeta = {
+                                id: '',
+                                name: nameInput.value.trim() || 'プレビュー',
+                                lang: getResolvedLang(),
+                                source: codeEditor.value,
+                                sourceName: selectedSourceName,
+                                baseDir: selectedBaseDir
+                            };
+                            Promise.resolve(window.__riviftLaunchCreatedAppRuntime(previewHost, previewMeta)).then(fn => {
+                                previewCleanup = fn;
+                            });
+                        }
+
+                        function setInstalledView(show) {
+                            showingInstalled = show;
+                            installedView.classList.toggle('hidden', !show);
+                            win.querySelector('.ac-footer-nav').classList.toggle('hidden', show);
+                            if (show) {
+                                stopPreview();
+                                renderInstalledList();
+                            } else if (currentSlide === 4) {
+                                runSlidePreview();
+                            }
+                        }
+
+                        function goToSlide(index) {
+                            currentSlide = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
+                            if (showingInstalled) setInstalledView(false);
+                            slidesTrack.style.transform = `translateX(-${currentSlide * 100}%)`;
+                            stepBtns.forEach(btn => {
+                                btn.classList.toggle('active', Number(btn.dataset.step) === currentSlide);
+                            });
+                            prevBtn.disabled = currentSlide === 0;
+                            nextBtn.classList.toggle('hidden', currentSlide === TOTAL_SLIDES - 1);
+                            installBtn.classList.toggle('hidden', currentSlide !== TOTAL_SLIDES - 1);
+
+                            if (currentSlide === 4) {
+                                runSlidePreview();
+                            } else {
+                                stopPreview();
+                                updateLiveBrand();
+                            }
+                        }
+
                         function loadSourceIntoEditor(fileName, text, fullPath = '') {
                             codeEditor.value = text;
                             selectedSourceName = fileName || '';
@@ -76477,11 +76762,11 @@ body.light-mode #ac-root {
                             const baseName = (fileName || '').replace(/\.[^.]+$/, '');
                             if (baseName && !nameInput.value.trim()) {
                                 nameInput.value = baseName;
-                                updateLiveBrand();
                             }
                             if (!idInput._manuallyEdited) {
                                 idInput.value = makeSlugId(nameInput.value.trim() || baseName);
                             }
+                            updateLiveBrand();
                         }
 
                         async function readVfsText(path) {
@@ -76498,10 +76783,73 @@ body.light-mode #ac-root {
                             return { name: fd.name || path.split('/').pop(), text };
                         }
 
+                        stepBtns.forEach(btn => {
+                            btn.addEventListener('click', () => goToSlide(Number(btn.dataset.step)));
+                        });
+                        prevBtn.addEventListener('click', () => goToSlide(currentSlide - 1));
+                        nextBtn.addEventListener('click', () => {
+                            if (currentSlide === 0 && !codeEditor.value.trim()) {
+                                setStatus('ソースコードを入力するかファイルを選択してください', 'error');
+                                codeEditor.focus();
+                                return;
+                            }
+                            if (currentSlide === 1 && !nameInput.value.trim()) {
+                                setStatus('アプリ名を入力してください', 'error');
+                                nameInput.focus();
+                                return;
+                            }
+                            goToSlide(currentSlide + 1);
+                        });
+
+                        toggleInstalledBtn.addEventListener('click', () => setInstalledView(!showingInstalled));
+                        backWizardBtn.addEventListener('click', () => setInstalledView(false));
+                        rerunPreviewBtn.addEventListener('click', runSlidePreview);
+
+                        const pickIconImageFromVfs = async () => {
+                            const picked = await showFilePicker({
+                                mode: 'open',
+                                title: 'アイコン画像を選択',
+                                acceptTypes: ['image/']
+                            });
+                            if (!picked) return;
+                            const path = Array.isArray(picked) ? picked[0] : picked;
+                            if (!path) return;
+                            try {
+                                setStatus('アイコン画像を読み込み中...', 'wait');
+                                const f = typeof readFileWithWorker === 'function'
+                                    ? await readFileWithWorker(path)
+                                    : await VFS.readFile(path);
+                                let src = f && f.content;
+                                if (!src || (f.type && !String(f.type).startsWith('image/') && !/\.(png|jpe?g|gif|webp|svg)$/i.test(f.name || path))) {
+                                    setStatus('画像ファイルを選択してください', 'error');
+                                    return;
+                                }
+                                if (!/^data:/i.test(src)) {
+                                    src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src);
+                                }
+                                selectedIconImage = await resizeIconDataUrl(src);
+                                iconPicker.querySelectorAll('.ac-icon-btn').forEach(b => b.classList.remove('selected'));
+                                updateLiveBrand();
+                                setStatus(`アイコン画像「${f.name || path.split('/').pop()}」を設定しました`, 'success');
+                            } catch (e) {
+                                setStatus(`アイコン画像の読み込みに失敗: ${e.message}`, 'error');
+                            }
+                        };
+
+                        iconFileBtn.addEventListener('click', pickIconImageFromVfs);
+                        iconBigPreview.addEventListener('click', pickIconImageFromVfs);
+                        iconClearBtn.addEventListener('click', () => {
+                            selectedIconImage = null;
+                            iconPicker.querySelector(`[data-icon="${selectedIcon}"]`)?.classList.add('selected');
+                            updateLiveBrand();
+                            setStatus('画像アイコンを解除しました', 'info');
+                        });
+
                         iconPicker.addEventListener('click', (e) => {
                             const btn = e.target.closest('.ac-icon-btn');
                             if (!btn) return;
                             selectedIcon = btn.dataset.icon;
+                            selectedIconImage = null;
                             iconCustom.value = selectedIcon;
                             iconPicker.querySelectorAll('.ac-icon-btn').forEach(b => b.classList.remove('selected'));
                             btn.classList.add('selected');
@@ -76509,11 +76857,20 @@ body.light-mode #ac-root {
                         });
                         iconCustom.addEventListener('input', () => {
                             selectedIcon = iconCustom.value.trim() || 'fas fa-cube';
+                            selectedIconImage = null;
                             iconPicker.querySelectorAll('.ac-icon-btn').forEach(b => b.classList.remove('selected'));
                             iconPicker.querySelector(`[data-icon="${selectedIcon}"]`)?.classList.add('selected');
                             updateLiveBrand();
                         });
                         iconPicker.querySelector('[data-icon="fas fa-cube"]')?.classList.add('selected');
+
+                        win.querySelectorAll('.ac-preset-btn').forEach(btn => {
+                            btn.addEventListener('click', () => {
+                                widthInput.value = btn.dataset.w;
+                                heightInput.value = btn.dataset.h;
+                                updateLiveBrand();
+                            });
+                        });
 
                         nameInput.addEventListener('input', () => {
                             updateLiveBrand();
@@ -76522,7 +76879,9 @@ body.light-mode #ac-root {
                             }
                         });
                         idInput.addEventListener('input', () => { idInput._manuallyEdited = true; });
-                        langSelect.addEventListener('change', updateLangBadge);
+                        langSelect.addEventListener('change', () => { updateLangBadge(); updateLiveBrand(); });
+                        widthInput.addEventListener('input', updateLiveBrand);
+                        heightInput.addEventListener('input', updateLiveBrand);
 
                         win.querySelectorAll('.ac-tpl-btn[data-tpl]').forEach(btn => {
                             btn.addEventListener('click', () => {
@@ -76535,38 +76894,10 @@ body.light-mode #ac-root {
                                 langSelect.value = tpl;
                                 charCount.textContent = `${codeEditor.value.length.toLocaleString()} 文字`;
                                 updateLangBadge();
+                                updateLiveBrand();
                                 setStatus(`${LANG_LABELS[tpl] || tpl} の雛形を読み込みました`, 'info');
                             });
                         });
-
-                        function switchTab(tab) {
-                            win.querySelectorAll('.ac-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-                            editorArea.classList.toggle('hidden', tab !== 'editor');
-                            previewHost.classList.toggle('hidden', tab !== 'preview');
-                            installedList.classList.toggle('hidden', tab !== 'installed');
-
-                            if (tab !== 'preview') {
-                                stopPreview();
-                            }
-                            if (tab === 'preview') {
-                                stopPreview();
-                                const previewMeta = {
-                                    id: '',
-                                    name: nameInput.value.trim() || 'プレビュー',
-                                    lang: getResolvedLang(),
-                                    source: codeEditor.value,
-                                    sourceName: selectedSourceName,
-                                    baseDir: selectedBaseDir
-                                };
-                                Promise.resolve(window.__riviftLaunchCreatedAppRuntime(previewHost, previewMeta)).then(fn => {
-                                    previewCleanup = fn;
-                                });
-                                setStatus(`${LANG_LABELS[previewMeta.lang] || previewMeta.lang} プレビューを実行中`, 'info');
-                            } else if (tab === 'installed') {
-                                renderInstalledList();
-                            }
-                        }
-                        win.querySelectorAll('.ac-tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
                         codeEditor.addEventListener('input', () => {
                             charCount.textContent = `${codeEditor.value.length.toLocaleString()} 文字`;
@@ -76635,8 +76966,17 @@ body.light-mode #ac-root {
                         installBtn.addEventListener('click', async () => {
                             const appName = nameInput.value.trim();
                             const rawSource = codeEditor.value;
-                            if (!appName) { setStatus('アプリ名を入力してください', 'error'); nameInput.focus(); return; }
-                            if (!rawSource.trim()) { setStatus('ソースコードを入力するかファイルを選択してください', 'error'); codeEditor.focus(); return; }
+                            if (!rawSource.trim()) {
+                                setStatus('ソースコードを入力するかファイルを選択してください', 'error');
+                                goToSlide(0);
+                                return;
+                            }
+                            if (!appName) {
+                                setStatus('アプリ名を入力してください', 'error');
+                                goToSlide(1);
+                                nameInput.focus();
+                                return;
+                            }
 
                             let appIdSlug = idInput.value.trim().toLowerCase().replace(/[^a-z0-9\-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
                             if (!appIdSlug) {
@@ -76658,6 +76998,7 @@ body.light-mode #ac-root {
                                 id: appId,
                                 name: appName,
                                 icon: selectedIcon || 'fas fa-cube',
+                                iconImage: selectedIconImage || null,
                                 lang: resolvedLang,
                                 source: rawSource,
                                 htmlSource: resolvedLang === 'html' ? rawSource : '',
@@ -76691,7 +77032,7 @@ body.light-mode #ac-root {
                                 'success', 4
                             );
 
-                            switchTab('installed');
+                            setInstalledView(true);
                         });
 
                         function renderInstalledList() {
@@ -76711,8 +77052,11 @@ body.light-mode #ac-root {
                                 const lang = meta.lang || window.__riviftDetectAppLanguage(meta.sourceName || '', meta.source || meta.htmlSource || '');
                                 const item = document.createElement('div');
                                 item.className = 'ac-installed-item';
+                                const itemIconHtml = meta.iconImage
+                                    ? `<img src="${meta.iconImage}" style="width:100%;height:100%;object-fit:cover;border-radius:9px;">`
+                                    : `<i class="${meta.icon || 'fas fa-cube'}"></i>`;
                                 item.innerHTML = `
-                                    <div class="ac-installed-icon"><i class="${meta.icon || 'fas fa-cube'}"></i></div>
+                                    <div class="ac-installed-icon" style="${meta.iconImage ? 'background:transparent;overflow:hidden;' : ''}">${itemIconHtml}</div>
                                     <div class="ac-installed-info">
                                         <div class="ac-installed-name">
                                             <span>${meta.name}</span>
@@ -76749,16 +77093,20 @@ body.light-mode #ac-root {
                                     versionInput.value = meta.version || '1.0.0';
                                     authorInput.value = meta.author || '';
                                     selectedIcon = meta.icon || 'fas fa-cube';
+                                    selectedIconImage = meta.iconImage || null;
                                     iconCustom.value = selectedIcon;
                                     iconPicker.querySelectorAll('.ac-icon-btn').forEach(b => b.classList.remove('selected'));
-                                    iconPicker.querySelector(`[data-icon="${selectedIcon}"]`)?.classList.add('selected');
+                                    if (!selectedIconImage) {
+                                        iconPicker.querySelector(`[data-icon="${selectedIcon}"]`)?.classList.add('selected');
+                                    }
                                     widthInput.value = meta.windowWidth || 800;
                                     heightInput.value = meta.windowHeight || 560;
                                     multiSelect.value = String(Boolean(meta.allowMultiple));
                                     charCount.textContent = `${src.length.toLocaleString()} 文字`;
                                     updateLangBadge();
                                     updateLiveBrand();
-                                    switchTab('editor');
+                                    setInstalledView(false);
+                                    goToSlide(0);
                                     setStatus(`「${meta.name}」を編集中`, 'info');
                                 });
                             });
@@ -76789,6 +77137,7 @@ body.light-mode #ac-root {
                             if (!apps.find(a => a.id === meta.id)) window.__riviftRegisterCreatedApp(meta);
                         });
                         updateLangBadge();
+                        updateLiveBrand();
 
                         ProcessManager.register(windowId, {
                             onDestroy: () => { stopPreview(); }
@@ -76801,6 +77150,7 @@ body.light-mode #ac-root {
                                     if (fd) {
                                         loadSourceIntoEditor(fd.name, fd.text, params.path);
                                         setStatus(`「${fd.name}」を読み込みました`, 'success');
+                                        goToSlide(1);
                                     }
                                 } catch (e) {
                                     setStatus(`読み込みエラー: ${e.message}`, 'error');
